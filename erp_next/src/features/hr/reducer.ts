@@ -1,4 +1,4 @@
-import type { AttendanceRecord, Goal, HrAction, HrState } from "@/common/type";
+import type { Goal, HrAction, HrState } from "@/common/type";
 import { approverOf, progressFromTasks } from "./utils";
 
 /** Goals with a to-do list always take their percentage from it. */
@@ -46,27 +46,34 @@ export function hrReducer(state: HrState, action: HrAction): HrState {
         ),
       };
 
-    case "clockIn": {
-      const exists = state.attendance.some((r) => r.employeeId === action.employeeId && r.date === action.date);
-      if (exists) return state;
-      const record: AttendanceRecord = {
-        id: `AT-${action.employeeId.slice(4)}-${action.date.slice(8)}`,
-        employeeId: action.employeeId,
-        date: action.date,
-        shift: "day",
-        clockIn: action.time,
-        clockOut: null,
-      };
-      return { ...state, attendance: [record, ...state.attendance] };
-    }
+    case "addDepartment":
+      return { ...state, departments: [...state.departments, action.department] };
 
-    case "clockOut":
+    case "addPosition":
+      return { ...state, positions: [...state.positions, action.position] };
+
+    case "addShift":
+      return { ...state, shifts: [...state.shifts, action.shift] };
+
+    case "saveOvertime": {
+      const exists = state.overtime.some((o) => o.id === action.record.id);
       return {
         ...state,
-        attendance: state.attendance.map((r) =>
-          r.employeeId === action.employeeId && r.date === action.date && r.clockIn && !r.clockOut
-            ? { ...r, clockOut: action.time }
-            : r,
+        overtime: exists ? state.overtime.map((o) => (o.id === action.record.id ? action.record : o)) : [action.record, ...state.overtime],
+      };
+    }
+
+    case "addReview":
+      return { ...state, reviews: [action.review, ...state.reviews] };
+
+    case "addPayrollRun":
+      return { ...state, payrollRuns: [action.run, ...state.payrollRuns] };
+
+    case "setPayrollStatus":
+      return {
+        ...state,
+        payrollRuns: state.payrollRuns.map((run) =>
+          run.id === action.id ? { ...run, status: action.status, totalPayout: action.totalPayout ?? run.totalPayout } : run,
         ),
       };
 
@@ -74,7 +81,7 @@ export function hrReducer(state: HrState, action: HrAction): HrState {
       return { ...state, leave: [action.request, ...state.leave] };
 
     case "decideLeave": {
-      // Approval control: only the responsible department head may decide, never on their own request.
+      // Approval control: only the Head of HR may decide (the managing director for the Head of HR's own request), never on one's own request.
       const request = state.leave.find((l) => l.id === action.id);
       const requester = state.employees.find((e) => e.id === request?.employeeId);
       if (!request || !requester || request.status !== "pending") return state;
@@ -127,7 +134,9 @@ export function hrReducer(state: HrState, action: HrAction): HrState {
         reviews: state.reviews.map((r) => {
           if (r.id !== action.id) return r;
           if (r.stage === "self-review") return { ...r, stage: "manager-review" };
-          if (r.stage === "manager-review" && action.rating) return { ...r, stage: "completed", rating: action.rating };
+          if (r.stage === "manager-review" && action.score !== undefined) {
+            return { ...r, stage: "completed", score: action.score, reviewDate: action.reviewDate ?? null, approvedBy: action.approvedBy ?? null };
+          }
           return r;
         }),
       };
@@ -135,10 +144,10 @@ export function hrReducer(state: HrState, action: HrAction): HrState {
     case "completeTraining":
       return {
         ...state,
-        training: state.training.map((t) => (t.id === action.id && !t.completedOn ? { ...t, completedOn: action.date } : t)),
+        training: state.training.map((t) =>
+          t.id === action.id && t.status !== "completed" && t.status !== "cancelled" ? { ...t, status: "completed", completedOn: action.date } : t,
+        ),
       };
 
-    case "finalizePayroll":
-      return { ...state, payrollFinalized: true };
   }
 }

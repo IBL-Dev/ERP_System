@@ -1,23 +1,88 @@
 import { countWorkingDays, toMinutes } from "@/lib/date";
 import { DEMO_TODAY } from "../app.const";
-import { HOLIDAYS, SHIFTS } from "../hr.const";
+import { BREAK_MINUTES, DEPARTMENT_HEAD, HEAD_OF_HR_ID, HOLIDAYS, STANDARD_PAID_MINUTES } from "../hr.const";
+import { PAYROLL_RULES } from "../payroll.const";
 import type {
   AttendanceRecord,
   Contract,
   Department,
+  DepartmentRecord,
   Employee,
   Goal,
   GoalTask,
+  JobPosition,
   LeaveRequest,
   LeaveType,
+  OvertimeRecord,
+  PayGrade,
   Review,
-  ShiftId,
+  ShiftRecord,
   Training,
   HrState,
 } from "../../type";
 
 // Mock data. Replace with an API service later; the rest of the feature only reads HrState.
 const HOLIDAY_DATES = HOLIDAYS.map((h) => h.date);
+
+// ---------- departments, positions, shifts ----------
+const DEPARTMENT_ID: Record<Department, string> = {
+  executive: "DEP-001",
+  finance: "DEP-002",
+  hr: "DEP-003",
+  inventory: "DEP-004",
+  supplier: "DEP-005",
+  sales: "DEP-006",
+};
+
+const dept = (key: Department, name: string, code: string, description: string): DepartmentRecord => ({
+  id: DEPARTMENT_ID[key],
+  name,
+  code,
+  managerId: DEPARTMENT_HEAD[key],
+  description,
+});
+
+export const DEPARTMENTS: DepartmentRecord[] = [
+  dept("executive", "Executive", "EXEC", "Company leadership."),
+  dept("finance", "Finance", "FIN", "Accounting, budgets and payments."),
+  dept("hr", "HR", "HR", "People, attendance, leave and payroll."),
+  dept("inventory", "Inventory", "INV", "Warehouse and stock control."),
+  dept("supplier", "Supplier", "SUP", "Suppliers, contracts and purchasing."),
+  dept("sales", "Sales", "SAL", "Quotes, orders and customers."),
+];
+
+const position = (n: number, name: string, department: Department, payGrade: PayGrade, description: string): JobPosition => ({
+  id: `POS-${String(n).padStart(3, "0")}`,
+  name,
+  departmentId: DEPARTMENT_ID[department],
+  description,
+  payGrade,
+});
+
+export const POSITIONS: JobPosition[] = [
+  position(1, "Managing Director", "executive", "executive", "Runs the company."),
+  position(2, "Finance Manager", "finance", "manager", "Leads the finance team."),
+  position(3, "HR Manager", "hr", "manager", "Leads the HR team."),
+  position(4, "Inventory Manager", "inventory", "manager", "Leads the warehouse."),
+  position(5, "Supplier Manager", "supplier", "manager", "Leads supplier management."),
+  position(6, "Sales Manager", "sales", "manager", "Leads the sales team."),
+  position(7, "Warehouse Supervisor", "inventory", "staff", "Supervises daily warehouse work."),
+  position(8, "Stock Controller", "inventory", "staff", "Keeps stock records accurate."),
+  position(9, "Forklift Operator", "inventory", "staff", "Moves pallets and goods."),
+  position(10, "Accountant", "finance", "staff", "Keeps the books."),
+  position(11, "HR Officer", "hr", "staff", "Supports HR operations."),
+  position(12, "Procurement Officer", "supplier", "staff", "Handles purchase orders."),
+  position(13, "Sales Executive", "sales", "staff", "Manages customer accounts."),
+  position(14, "Packing Operator", "inventory", "staff", "Packs outgoing orders."),
+];
+
+export const SHIFTS: ShiftRecord[] = [
+  { id: "SH-001", name: "Day shift", start: "08:00", end: "17:00", graceMinutes: 10 },
+  { id: "SH-002", name: "Early shift", start: "06:00", end: "15:00", graceMinutes: 10 },
+  { id: "SH-003", name: "Late shift", start: "14:00", end: "23:00", graceMinutes: 10 },
+];
+const SHIFT_START = Object.fromEntries(SHIFTS.map((x) => [x.id, x.start]));
+const SHIFT_END = Object.fromEntries(SHIFTS.map((x) => [x.id, x.end]));
 
 type Salary = [effective: string, amount: number, reason: string];
 
@@ -33,11 +98,14 @@ function emp(
 ): Employee {
   const slug = name.toLowerCase().replace(/[^a-z ]/g, "").replace(/ /g, ".");
   const pad = String(idx).padStart(2, "0");
+  const [firstName, ...rest] = name.split(" ");
   return {
     id: `EMP-${1000 + idx}`,
-    name,
-    jobTitle,
-    department,
+    firstName,
+    lastName: rest.join(" "),
+    positionId: POSITIONS.find((p) => p.name === jobTitle)?.id ?? POSITIONS[0].id,
+    department: DEPARTMENT_ID[department],
+    status: "active",
     managerId,
     hireDate,
     email: `${slug}@lmserp.example`,
@@ -69,7 +137,7 @@ export const EMPLOYEES: Employee[] = [
 
 // ---------- attendance: 5 weekdays + today, generated deterministically ----------
 const DAYS = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", DEMO_TODAY];
-const SHIFT_OF: Record<string, ShiftId> = { "EMP-1009": "early", "EMP-1014": "late" };
+const SHIFT_OF: Record<string, string> = { "EMP-1009": "SH-002", "EMP-1014": "SH-003" };
 const ABSENCES = new Map([
   ["EMP-1011|2026-11-11", "Sick leave"],
   ["EMP-1013|2026-11-12", "Annual leave"],
@@ -82,15 +150,13 @@ const ATTENDANCE: AttendanceRecord[] = EMPLOYEES.flatMap((e, ei) =>
   e.id === "EMP-1001"
     ? []
     : DAYS.flatMap((date, di): AttendanceRecord[] => {
-        // The signed-in demo user has not clocked in yet today, so the Clock in button works.
-        if (e.id === "EMP-1004" && date === DEMO_TODAY) return [];
-        const shift = SHIFT_OF[e.id] ?? "day";
+                const shift = SHIFT_OF[e.id] ?? "SH-001";
         const base = { id: `AT-${e.id.slice(4)}-${date.slice(8)}`, employeeId: e.id, date, shift };
         const note = ABSENCES.get(`${e.id}|${date}`);
         if (note) return [{ ...base, clockIn: null, clockOut: null, absent: true, note }];
 
-        const start = toMinutes(SHIFTS[shift].start);
-        const end = toMinutes(SHIFTS[shift].end);
+        const start = toMinutes(SHIFT_START[shift]);
+        const end = toMinutes(SHIFT_END[shift]);
         const r1 = pseudo(ei * 7 + di + 1);
         const r2 = pseudo(ei * 13 + di * 5 + 2);
         const clockIn = hhmm(start + Math.round(r1 * 35) - 10);
@@ -115,13 +181,13 @@ function leave(
 }
 
 const LEAVE: LeaveRequest[] = [
-  leave(1, "EMP-1011", "sick", "2026-11-11", "2026-11-11", "Fever", "approved", "EMP-1003", "2026-11-11"),
-  leave(2, "EMP-1013", "annual", "2026-11-12", "2026-11-13", "Family event", "approved", "EMP-1006", "2026-10-28"),
+  leave(1, "EMP-1011", "sick", "2026-11-11", "2026-11-11", "Fever", "approved", HEAD_OF_HR_ID, "2026-11-11"),
+  leave(2, "EMP-1013", "annual", "2026-11-12", "2026-11-13", "Family event", "approved", HEAD_OF_HR_ID, "2026-10-28"),
   leave(3, "EMP-1008", "annual", "2026-12-21", "2026-12-24", "Year-end trip", "pending", null, "2026-11-10"),
   leave(4, "EMP-1014", "annual", "2026-11-23", "2026-11-25", "Personal", "pending", null, "2026-11-12"),
   leave(5, "EMP-1010", "annual", "2026-12-14", "2026-12-18", "Holiday abroad", "pending", null, "2026-11-09"),
-  leave(6, "EMP-1009", "sick", "2026-11-05", "2026-11-06", "Back pain", "approved", "EMP-1004", "2026-11-05"),
-  leave(7, "EMP-1012", "unpaid", "2026-11-18", "2026-11-19", "Moving house", "approved", "EMP-1005", "2026-11-02"),
+  leave(6, "EMP-1009", "sick", "2026-11-05", "2026-11-06", "Back pain", "approved", HEAD_OF_HR_ID, "2026-11-05"),
+  leave(7, "EMP-1012", "unpaid", "2026-11-18", "2026-11-19", "Moving house", "approved", HEAD_OF_HR_ID, "2026-11-02"),
   leave(8, "EMP-1004", "annual", "2026-12-28", "2026-12-31", "Family time", "pending", null, "2026-11-13"),
 ];
 
@@ -196,7 +262,7 @@ const review = (
   employeeId: string,
   reviewerId: string,
   stage: Review["stage"],
-  rating: number | null,
+  score: number | null,
   comments: [by: string, at: string, text: string][] = [],
 ): Review => ({
   id,
@@ -204,7 +270,9 @@ const review = (
   reviewerId,
   cycle: "H2 2026",
   stage,
-  rating,
+  score,
+  reviewDate: stage === "completed" ? comments[0]?.[1] ?? null : null,
+  approvedBy: stage === "completed" ? HEAD_OF_HR_ID : null,
   comments: comments.map(([by, at, text], i) => ({ id: `C${i + 1}`, by, at, text })),
 });
 
@@ -214,32 +282,74 @@ const REVIEWS: Review[] = [
   ]),
   review("R-002", "EMP-1008", "EMP-1004", "self-review", null),
   review("R-003", "EMP-1009", "EMP-1007", "self-review", null),
-  review("R-004", "EMP-1010", "EMP-1002", "completed", 4, [
+  review("R-004", "EMP-1010", "EMP-1002", "completed", 82, [
     ["Priya Nair", "2026-11-01", "Reliable and accurate. Next step: own the month-end close."],
   ]),
-  review("R-005", "EMP-1013", "EMP-1006", "completed", 5, [
+  review("R-005", "EMP-1013", "EMP-1006", "completed", 94, [
     ["Elena Petrova", "2026-10-28", "Exceeded the account target and mentors new joiners."],
   ]),
   review("R-006", "EMP-1004", "EMP-1001", "manager-review", null),
 ];
 
+const training = (
+  n: number,
+  employeeId: string,
+  name: string,
+  description: string,
+  trainer: string,
+  startDate: string,
+  endDate: string,
+  completedOn: string | null,
+  status: Training["status"] = completedOn ? "completed" : "scheduled",
+): Training => ({ id: `T-${String(n).padStart(3, "0")}`, employeeId, name, description, trainer, startDate, endDate, status, completedOn });
+
 const TRAINING: Training[] = [
-  { id: "T-001", employeeId: "EMP-1009", course: "Forklift certification", hours: 16, dueDate: "2026-10-15", completedOn: null },
-  { id: "T-002", employeeId: "EMP-1007", course: "Workplace safety", hours: 4, dueDate: "2026-09-30", completedOn: "2026-09-24" },
-  { id: "T-003", employeeId: "EMP-1008", course: "Inventory systems basics", hours: 8, dueDate: "2026-12-05", completedOn: null },
-  { id: "T-004", employeeId: "EMP-1014", course: "Workplace safety", hours: 4, dueDate: "2026-11-30", completedOn: null },
-  { id: "T-005", employeeId: "EMP-1004", course: "Leadership essentials", hours: 12, dueDate: "2026-11-20", completedOn: null },
-  { id: "T-006", employeeId: "EMP-1011", course: "Data privacy", hours: 3, dueDate: "2026-10-31", completedOn: "2026-10-28" },
-  { id: "T-007", employeeId: "EMP-1010", course: "Financial reporting update", hours: 6, dueDate: "2026-11-10", completedOn: null },
-  { id: "T-008", employeeId: "EMP-1013", course: "Negotiation skills", hours: 8, dueDate: "2026-12-12", completedOn: null },
+  training(1, "EMP-1009", "Forklift certification", "Licence course for forklift operation.", "SafeLift Training Ltd", "2026-10-12", "2026-10-15", null),
+  training(2, "EMP-1007", "Workplace safety", "Site safety rules and emergency procedures.", "Sofia Lindqvist", "2026-09-24", "2026-09-24", "2026-09-24"),
+  training(3, "EMP-1008", "Inventory systems basics", "How to use the stock screens.", "Tomas Alvarez", "2026-12-03", "2026-12-05", null),
+  training(4, "EMP-1014", "Workplace safety", "Site safety rules and emergency procedures.", "Sofia Lindqvist", "2026-11-27", "2026-11-30", null, "in-progress"),
+  training(5, "EMP-1004", "Leadership essentials", "Team leadership for new managers.", "Marcus Hale", "2026-11-16", "2026-11-20", null),
+  training(6, "EMP-1011", "Data privacy", "Handling personal data correctly.", "Brightline Compliance", "2026-10-28", "2026-10-28", "2026-10-28"),
+  training(7, "EMP-1010", "Financial reporting update", "Changes to the reporting format.", "Priya Nair", "2026-11-09", "2026-11-10", null),
+  training(8, "EMP-1013", "Negotiation skills", "Closing deals and handling objections.", "Elena Petrova", "2026-12-10", "2026-12-12", null),
 ];
 
+// ---------- overtime: one approved or pending record for each long attendance day ----------
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const OVERTIME: OvertimeRecord[] = ATTENDANCE.flatMap((r): OvertimeRecord[] => {
+  if (r.absent || !r.clockIn || !r.clockOut) return [];
+  const minutes = Math.max(0, toMinutes(r.clockOut) - toMinutes(r.clockIn) - BREAK_MINUTES - STANDARD_PAID_MINUTES);
+  if (minutes < 30) return [];
+  const owner = EMPLOYEES.find((e) => e.id === r.employeeId);
+  const basic = owner?.salaryHistory.find((x) => x.effective <= r.date)?.amount ?? 0;
+  const rate = round2((basic / (PAYROLL_RULES.workingDays * PAYROLL_RULES.hoursPerDay)) * PAYROLL_RULES.overtimeMultiplier);
+  const hours = round2(minutes / 60);
+  const approved = r.date < "2026-11-13";
+  return [
+    {
+      id: `OT-${r.id.slice(3)}`,
+      employeeId: r.employeeId,
+      date: r.date,
+      hours,
+      rate,
+      totalAmount: round2(hours * rate),
+      reason: "Worked past the end of the shift",
+      status: approved ? "approved" : "pending",
+      approvedBy: approved ? HEAD_OF_HR_ID : null,
+    },
+  ];
+});
+
 export const INITIAL_STATE: HrState = {
+  departments: DEPARTMENTS,
+  positions: POSITIONS,
+  shifts: SHIFTS,
   employees: EMPLOYEES,
   attendance: ATTENDANCE,
+  overtime: OVERTIME,
   leave: LEAVE,
   goals: GOALS,
   reviews: REVIEWS,
   training: TRAINING,
-  payrollFinalized: false,
+  payrollRuns: [{ id: "PR-001", periodStart: "2026-11-01", periodEnd: "2026-11-30", status: "draft", totalPayout: null }],
 };

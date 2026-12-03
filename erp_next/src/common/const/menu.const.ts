@@ -24,7 +24,7 @@ export const INVENTORY_MENU: MenuNode = {
 export const HR_MENU: MenuNode = {
   id: "hr",
   label: "HR department",
-  description: "Employee records, attendance, leave, talent and payroll.",
+  description: "Employee records, attendance, overtime, leave, talent and payroll.",
   children: [
     { id: "hr-overview", label: "HR overview", code: "HR00", href: ROUTES.hr.overview },
     {
@@ -33,9 +33,13 @@ export const HR_MENU: MenuNode = {
       children: [
         { id: "hr-employees", label: "Employee records", code: "HR01", href: ROUTES.hr.employees },
         { id: "hr-org", label: "Organization chart", code: "HR02", href: ROUTES.hr.organization },
+        { id: "hr-departments", label: "Departments", code: "HR09", href: ROUTES.hr.departments },
+        { id: "hr-positions", label: "Job positions", code: "HR10", href: ROUTES.hr.positions },
       ],
     },
     { id: "hr-attendance", label: "Time and attendance", code: "HR03", href: ROUTES.hr.attendance },
+    { id: "hr-shifts", label: "Work shifts", code: "HR11", href: ROUTES.hr.shifts },
+    { id: "hr-overtime", label: "Overtime", code: "HR12", href: ROUTES.hr.overtime },
     { id: "hr-leave", label: "Leave and absence", code: "HR04", href: ROUTES.hr.leave },
     {
       id: "hr-talent",
@@ -46,7 +50,14 @@ export const HR_MENU: MenuNode = {
         { id: "hr-training", label: "Training", code: "HR07", href: ROUTES.hr.training },
       ],
     },
-    { id: "hr-payroll", label: "Payroll", code: "HR08", href: ROUTES.hr.payroll },
+    {
+      id: "hr-pay",
+      label: "Payroll",
+      children: [
+        { id: "hr-payroll", label: "Payroll runs", code: "HR08", href: ROUTES.hr.payroll },
+        { id: "hr-payslips", label: "Payslips", code: "HR13", href: ROUTES.hr.payslips },
+      ],
+    },
   ],
 };
 

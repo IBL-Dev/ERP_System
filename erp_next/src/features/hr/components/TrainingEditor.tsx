@@ -1,74 +1,87 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { DEMO_TODAY, PANEL_CLASS } from "@/common/const";
-import type { Training } from "@/common/type";
+import { DEMO_TODAY, PANEL_CLASS, TRAINING_STATUS_OPTIONS } from "@/common/const";
+import type { Training, TrainingStored } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/cn";
 import { useHr } from "../HrProvider";
+import { fullName } from "../utils";
 
 type Props = {
-  /** Training to change. Leave out to add a new course. */
+  /** Training to change. Leave out to add a new one. */
   training?: Training;
-  onDone: () => void;
+  onDone: (message?: string) => void;
 };
 
-/** Form for adding a course, or changing one that already exists. */
+type Errors = { name?: string; trainer?: string; start?: string; end?: string; form?: string };
+
+/** Form for adding a training, or changing one that already exists. */
 export function TrainingEditor({ training, onDone }: Props) {
   const { employees, addTraining, updateTraining } = useHr();
   const editing = Boolean(training);
 
   const [employeeId, setEmployeeId] = useState(training?.employeeId ?? employees[0]?.id ?? "");
-  const [course, setCourse] = useState(training?.course ?? "");
-  const [hours, setHours] = useState(String(training?.hours ?? 4));
-  const [dueDate, setDueDate] = useState(training?.dueDate ?? DEMO_TODAY);
-  const [completedOn, setCompletedOn] = useState(training?.completedOn ?? "");
-  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState(training?.name ?? "");
+  const [description, setDescription] = useState(training?.description ?? "");
+  const [trainer, setTrainer] = useState(training?.trainer ?? "");
+  const [startDate, setStartDate] = useState(training?.startDate ?? DEMO_TODAY);
+  const [endDate, setEndDate] = useState(training?.endDate ?? DEMO_TODAY);
+  const [status, setStatus] = useState<TrainingStored>(training?.status ?? "scheduled");
+  const [errors, setErrors] = useState<Errors>({});
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const h = Number(hours);
-    if (!course.trim()) return setError("Enter the course name.");
-    if (!Number.isFinite(h) || h <= 0) return setError("Enter the course length in hours.");
-    if (!dueDate) return setError("Choose a due date.");
-    setError(null);
+    const found: Errors = {};
+    if (!name.trim()) found.name = "Enter the training name.";
+    if (!trainer.trim()) found.trainer = "Enter the trainer's name.";
+    if (!startDate) found.start = "Choose a start date.";
+    if (!endDate) found.end = "Choose an end date.";
+    else if (startDate && endDate < startDate) found.end = "The end date must be on or after the start date.";
+    setErrors(found);
+    if (Object.keys(found).length) return;
 
-    if (training) {
-      updateTraining(training.id, { course: course.trim(), hours: h, dueDate, completedOn: completedOn || null });
-    } else {
-      addTraining({ employeeId, course: course.trim(), hours: h, dueDate });
-    }
-    onDone();
+    const input = { name, description, trainer, startDate, endDate, status };
+    const message = training ? updateTraining(training.id, input) : addTraining({ employeeId, ...input });
+    if (message) return setErrors({ form: message });
+    onDone(training ? `Training ${training.id} updated.` : `Training "${name.trim()}" added.`);
   };
 
   return (
     <form onSubmit={submit} noValidate className={cn(PANEL_CLASS, "mb-6")}>
-      <h2 className="font-semibold">{editing ? `Update ${training?.id}` : "Add a training course"}</h2>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <h2 className="font-semibold">{editing ? `Update ${training?.id}` : "Add a training"}</h2>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Field label="Employee" htmlFor="tr-emp">
-          <Select id="tr-emp" value={employeeId} options={employees.map((e) => ({ value: e.id, label: e.name }))} onChange={setEmployeeId} disabled={editing} />
+          <Select id="tr-emp" value={employeeId} options={employees.map((e) => ({ value: e.id, label: `${fullName(e)} (${e.id})` }))} onChange={setEmployeeId} disabled={editing} />
         </Field>
-        <Field label="Course" htmlFor="tr-course" error={error}>
-          <Input id="tr-course" value={course} onChange={(e) => setCourse(e.target.value)} invalid={Boolean(error)} />
+        <Field label="Training name" htmlFor="tr-name" error={errors.name}>
+          <Input id="tr-name" value={name} onChange={(e) => setName(e.target.value)} invalid={Boolean(errors.name)} />
         </Field>
-        <Field label="Hours" htmlFor="tr-hours">
-          <Input id="tr-hours" type="number" min={0.5} step={0.5} value={hours} onChange={(e) => setHours(e.target.value)} className="tabular-nums" />
+        <Field label="Trainer" htmlFor="tr-trainer" error={errors.trainer} hint="A manager, an executive or an outside trainer.">
+          <Input id="tr-trainer" value={trainer} onChange={(e) => setTrainer(e.target.value)} invalid={Boolean(errors.trainer)} />
         </Field>
-        <Field label="Due date" htmlFor="tr-due">
-          <Input id="tr-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        <Field label="Status" htmlFor="tr-status">
+          <Select id="tr-status" value={status} options={TRAINING_STATUS_OPTIONS} onChange={setStatus} />
         </Field>
-        {editing && (
-          <Field label="Completed on" htmlFor="tr-done" hint="Leave empty if not completed.">
-            <Input id="tr-done" type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} />
+        <Field label="Start date" htmlFor="tr-start" error={errors.start}>
+          <Input id="tr-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} invalid={Boolean(errors.start)} />
+        </Field>
+        <Field label="End date" htmlFor="tr-end" error={errors.end}>
+          <Input id="tr-end" type="date" min={startDate || undefined} value={endDate} onChange={(e) => setEndDate(e.target.value)} invalid={Boolean(errors.end)} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Description" htmlFor="tr-desc">
+            <Input id="tr-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
-        )}
+        </div>
       </div>
+      {errors.form && <p role="alert" className="mt-3 text-sm text-danger">{errors.form}</p>}
       <div className="mt-4 flex gap-2">
-        <Button type="submit">{editing ? "Save changes" : "Add course"}</Button>
-        <Button variant="secondary" onClick={onDone}>Cancel</Button>
+        <Button type="submit">{editing ? "Save changes" : "Add training"}</Button>
+        <Button variant="secondary" onClick={() => onDone()}>Cancel</Button>
       </div>
     </form>
   );

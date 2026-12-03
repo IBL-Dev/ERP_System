@@ -6,12 +6,12 @@ import {
   CONTRACT_LABEL,
   CONTRACT_TYPE_OPTIONS,
   DEMO_TODAY,
-  DEPARTMENT_LABEL,
-  DEPARTMENT_OPTIONS,
+  EMPLOYEE_STATUS_META,
+  EMPLOYEE_STATUS_OPTIONS,
   PANEL_CLASS,
   ROUTES,
 } from "@/common/const";
-import type { Column, Contract, Department, Employee, SalaryRecord } from "@/common/type";
+import type { Column, Contract, Employee, EmployeeStatus, SalaryRecord } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { DescriptionList } from "@/components/ui/DescriptionList";
@@ -21,11 +21,12 @@ import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Select } from "@/components/ui/Select";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useHr } from "../HrProvider";
-import { possibleManagers, salaryAt } from "../utils";
+import { departmentName, fullName, positionName, possibleManagers, salaryAt } from "../utils";
 import { EmployeeLink } from "./EmployeeLink";
 
 const historyColumns: Column<SalaryRecord>[] = [
@@ -41,7 +42,8 @@ const dashIfBlank = (value: string) => value.trim() || "-";
 function PersonalForm({ employee, onDone }: { employee: Employee; onDone: (message: string) => void }) {
   const { updateEmployee } = useHr();
   const [v, setV] = useState({
-    name: employee.name,
+    firstName: employee.firstName,
+    lastName: employee.lastName,
     email: blankIfDash(employee.email),
     phone: blankIfDash(employee.phone),
     address: blankIfDash(employee.address),
@@ -53,9 +55,11 @@ function PersonalForm({ employee, onDone }: { employee: Employee; onDone: (messa
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!v.name.trim()) return setError("Enter the employee's name.");
+    if (!v.firstName.trim()) return setError("Enter the first name.");
+    if (!v.lastName.trim()) return setError("Enter the last name.");
     const message = updateEmployee(employee.id, {
-      name: v.name.trim(),
+      firstName: v.firstName.trim(),
+      lastName: v.lastName.trim(),
       email: dashIfBlank(v.email),
       phone: dashIfBlank(v.phone),
       address: dashIfBlank(v.address),
@@ -69,8 +73,11 @@ function PersonalForm({ employee, onDone }: { employee: Employee; onDone: (messa
   return (
     <form onSubmit={submit} noValidate className={cn(PANEL_CLASS, "space-y-3")}>
       <h2 className="font-semibold">Edit personal details</h2>
-      <Field label="Full name" htmlFor="pd-name" error={error}>
-        <Input id="pd-name" value={v.name} onChange={text("name")} invalid={Boolean(error)} />
+      <Field label="First name" htmlFor="pd-first" error={error}>
+        <Input id="pd-first" value={v.firstName} onChange={text("firstName")} invalid={Boolean(error)} />
+      </Field>
+      <Field label="Last name" htmlFor="pd-last">
+        <Input id="pd-last" value={v.lastName} onChange={text("lastName")} />
       </Field>
       <Field label="Email" htmlFor="pd-email">
         <Input id="pd-email" type="email" value={v.email} onChange={text("email")} />
@@ -96,10 +103,11 @@ function PersonalForm({ employee, onDone }: { employee: Employee; onDone: (messa
 }
 
 function JobForm({ employee, onDone }: { employee: Employee; onDone: (message: string) => void }) {
-  const { employees, updateEmployee } = useHr();
+  const { employees, departments, positions, updateEmployee } = useHr();
   const [v, setV] = useState({
-    jobTitle: employee.jobTitle,
-    department: employee.department as Department,
+    positionId: employee.positionId,
+    department: employee.department,
+    status: employee.status as EmployeeStatus,
     managerId: employee.managerId ?? "",
     contractType: employee.contract.type as Contract["type"],
     contractStart: employee.contract.start,
@@ -110,16 +118,19 @@ function JobForm({ employee, onDone }: { employee: Employee; onDone: (message: s
   // Nobody can report to themselves or to someone below them.
   const managerOptions = [
     ...(employee.managerId === null ? [{ value: "", label: "No one (top of the organization)" }] : []),
-    ...possibleManagers(employees, employee.id).map((m) => ({ value: m.id, label: `${m.name} – ${m.jobTitle}` })),
+    ...possibleManagers(employees, employee.id).map((m) => ({ value: m.id, label: `${fullName(m)} – ${positionName(positions, m.positionId)}` })),
   ];
+  const departmentOptions = departments.map((d) => ({ value: d.id, label: d.name }));
+  const positionOptions = positions.filter((p) => p.departmentId === v.department).map((p) => ({ value: p.id, label: p.name }));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!v.jobTitle.trim()) return setError("Enter a job title.");
+    if (!v.positionId || !positionOptions.some((p) => p.value === v.positionId)) return setError("Choose a position for this department.");
     if (!v.contractStart) return setError("Choose the contract start date.");
     const message = updateEmployee(employee.id, {
-      jobTitle: v.jobTitle.trim(),
+      positionId: v.positionId,
       department: v.department,
+      status: v.status,
       managerId: v.managerId || null,
       contract: { type: v.contractType, start: v.contractStart, end: v.contractEnd || null },
     });
@@ -130,11 +141,26 @@ function JobForm({ employee, onDone }: { employee: Employee; onDone: (message: s
   return (
     <form onSubmit={submit} noValidate className={cn(PANEL_CLASS, "space-y-3")}>
       <h2 className="font-semibold">Edit job and contract</h2>
-      <Field label="Job title" htmlFor="jb-title" error={error}>
-        <Input id="jb-title" value={v.jobTitle} onChange={(e) => setV((p) => ({ ...p, jobTitle: e.target.value }))} invalid={Boolean(error)} />
-      </Field>
       <Field label="Department" htmlFor="jb-dept">
-        <Select id="jb-dept" value={v.department} options={DEPARTMENT_OPTIONS} onChange={(department) => setV((p) => ({ ...p, department }))} />
+        <Select
+          id="jb-dept"
+          value={v.department}
+          options={departmentOptions}
+          onChange={(department) =>
+            setV((p) => ({ ...p, department, positionId: positions.find((x) => x.departmentId === department)?.id ?? "" }))
+          }
+        />
+      </Field>
+      <Field label="Position" htmlFor="jb-position" error={error}>
+        <Select
+          id="jb-position"
+          value={v.positionId}
+          options={positionOptions.length ? positionOptions : [{ value: "", label: "No positions in this department" }]}
+          onChange={(positionId) => setV((p) => ({ ...p, positionId }))}
+        />
+      </Field>
+      <Field label="Status" htmlFor="jb-status">
+        <Select id="jb-status" value={v.status} options={EMPLOYEE_STATUS_OPTIONS} onChange={(status) => setV((p) => ({ ...p, status }))} />
       </Field>
       <Field label="Reports to" htmlFor="jb-manager">
         <Select id="jb-manager" value={v.managerId} options={managerOptions} onChange={(managerId) => setV((p) => ({ ...p, managerId }))} />
@@ -159,7 +185,7 @@ function JobForm({ employee, onDone }: { employee: Employee; onDone: (message: s
 }
 
 export function EmployeeDetailView({ id }: { id: string }) {
-  const { employees, employeesById, recordSalaryChange } = useHr();
+  const { employees, employeesById, departments, positions, recordSalaryChange } = useHr();
   const employee = employeesById[id];
   const [editing, setEditing] = useState<"personal" | "job" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -202,9 +228,9 @@ export function EmployeeDetailView({ id }: { id: string }) {
   return (
     <>
       <PageHeader
-        title={employee.name}
+        title={fullName(employee)}
         code={employee.id}
-        description={`${employee.jobTitle}, ${DEPARTMENT_LABEL[employee.department]}`}
+        description={`${positionName(positions, employee.positionId)}, ${departmentName(departments, employee.department)}`}
         actions={<Link href={ROUTES.hr.employees} className="text-sm text-accent hover:underline">All employees</Link>}
       />
 
@@ -244,8 +270,9 @@ export function EmployeeDetailView({ id }: { id: string }) {
             <div className="mt-3">
               <DescriptionList
                 items={[
-                  ["Job title", employee.jobTitle],
-                  ["Department", DEPARTMENT_LABEL[employee.department]],
+                  ["Position", positionName(positions, employee.positionId)],
+                  ["Department", departmentName(departments, employee.department)],
+                  ["Status", <StatusBadge meta={EMPLOYEE_STATUS_META[employee.status]} />],
                   ["Reports to", manager ? <EmployeeLink id={manager.id} /> : "-"],
                   ["Hire date", formatDate(employee.hireDate)],
                   ["Contract", CONTRACT_LABEL[employee.contract.type]],

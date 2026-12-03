@@ -60,5 +60,10 @@ export const ROUTES = {
     reviews: "/hr/talent/reviews",
     training: "/hr/talent/training",
     payroll: "/hr/payroll",
+    payslips: "/hr/payroll/payslips",
+    departments: "/hr/departments",
+    positions: "/hr/positions",
+    shifts: "/hr/shifts",
+    overtime: "/hr/overtime",
   },
 } as const;

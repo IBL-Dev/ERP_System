@@ -1,30 +1,34 @@
-import {
-  BREAK_MINUTES,
-  DEMO_TODAY,
-  DEPARTMENT_HEAD,
-  HOLIDAYS,
-  LATE_GRACE_MINUTES,
-  SHIFTS,
-  STANDARD_PAID_MINUTES,
-} from "@/common/const";
+import { BREAK_MINUTES, DEMO_TODAY, EXECUTIVE_ID, HEAD_OF_HR_ID, HOLIDAYS, STANDARD_PAID_MINUTES } from "@/common/const";
 import type {
   AttendanceRecord,
   AttendanceStatus,
+  DepartmentRecord,
   Employee,
   Goal,
   GoalStatus,
   GoalTask,
   LeaveRequest,
+  JobPosition,
   LeaveType,
+  ShiftRecord,
   Training,
   TrainingStatus,
 } from "@/common/type";
 import { countWorkingDays as countDays, toMinutes } from "@/lib/date";
 
-/** Heads report to the managing director, so the director approves their leave. */
-export function approverOf(employee: Employee): string {
-  const head = DEPARTMENT_HEAD[employee.department];
-  return head === employee.id ? DEPARTMENT_HEAD.executive : head;
+// ---------- names ----------
+export const fullName = (e: Pick<Employee, "firstName" | "lastName">) => `${e.firstName} ${e.lastName}`.trim();
+
+export const departmentName = (departments: DepartmentRecord[], id: string) => departments.find((d) => d.id === id)?.name ?? id;
+
+export const positionName = (positions: JobPosition[], id: string) => positions.find((p) => p.id === id)?.name ?? "-";
+
+/**
+ * The Head of HR approves leave, overtime and performance reviews. The Head of HR cannot approve
+ * their own request, so the managing director does.
+ */
+export function approverOf(employee: Pick<Employee, "id">): string {
+  return employee.id === HEAD_OF_HR_ID ? EXECUTIVE_ID : HEAD_OF_HR_ID;
 }
 
 // ---------- time and attendance ----------
@@ -40,9 +44,13 @@ export function overtimeMinutes(r: AttendanceRecord): number {
   return worked === null ? 0 : Math.max(0, worked - STANDARD_PAID_MINUTES);
 }
 
-export function attendanceStatus(r: AttendanceRecord): AttendanceStatus {
+export const shiftOf = (shifts: ShiftRecord[], id: string) => shifts.find((x) => x.id === id);
+
+/** Late means arriving more than the shift's grace period after its start time. */
+export function attendanceStatus(r: AttendanceRecord, shifts: ShiftRecord[]): AttendanceStatus {
   if (r.absent || !r.clockIn) return "absent";
-  const late = toMinutes(r.clockIn) > toMinutes(SHIFTS[r.shift].start) + LATE_GRACE_MINUTES;
+  const shift = shiftOf(shifts, r.shift);
+  const late = shift ? toMinutes(r.clockIn) > toMinutes(shift.start) + shift.graceMinutes : false;
   if (!r.clockOut) return late ? "late" : "open";
   return late ? "late" : "on-time";
 }
@@ -71,9 +79,10 @@ export function goalStatus(goal: Goal): GoalStatus {
   return goal.due < DEMO_TODAY ? "overdue" : "in-progress";
 }
 
+/** The stored status, except that an unfinished training past its end date shows as overdue. */
 export function trainingStatus(t: Training): TrainingStatus {
-  if (t.completedOn) return "completed";
-  return t.dueDate < DEMO_TODAY ? "overdue" : "scheduled";
+  if (t.status === "completed" || t.status === "cancelled") return t.status;
+  return t.endDate < DEMO_TODAY ? "overdue" : t.status;
 }
 
 // ---------- reporting lines ----------

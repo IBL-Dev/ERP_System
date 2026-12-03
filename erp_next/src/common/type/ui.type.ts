@@ -13,4 +13,6 @@ export type Column<T> = {
   header: string;
   cell: (row: T) => ReactNode;
   align?: "left" | "right";
+  /** Makes the column sortable. Returns the value to sort by (text is compared as text, numbers as numbers). */
+  sortValue?: (row: T) => string | number;
 };
