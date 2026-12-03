@@ -40,6 +40,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
         dispatch({ type: "createReceipts", movements });
         return movements.map((m) => m.id);
       },
+      cancelExpected: (ids) => dispatch({ type: "cancelReceipts", ids }),
       reserveForOrder: (orderId, lines) => {
         const needed = new Map<string, number>();
         for (const l of lines) needed.set(l.sku, (needed.get(l.sku) ?? 0) + l.qty);

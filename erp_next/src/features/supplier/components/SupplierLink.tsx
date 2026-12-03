@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ROUTES } from "@/common/const";
 import { useSupplier } from "../SupplierProvider";
+import { contactName } from "../utils";
 
 /** Supplier name that links to the supplier profile. */
 export function SupplierLink({ id, showContact = false }: { id: string; showContact?: boolean }) {
@@ -17,7 +18,7 @@ export function SupplierLink({ id, showContact = false }: { id: string; showCont
       >
         {supplier.name}
       </Link>
-      {showContact && <p className="text-xs text-ink-muted">{supplier.contact}</p>}
+      {showContact && <p className="text-xs text-ink-muted">{contactName(supplier)}</p>}
     </div>
   );
 }

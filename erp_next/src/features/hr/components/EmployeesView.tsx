@@ -27,7 +27,6 @@ type FormValues = {
   lastName: string;
   email: string;
   phone: string;
-  dateOfBirthDay: string,
   hireDate: string;
   status: EmployeeStatus;
   emergencyContact: string;
@@ -56,7 +55,6 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
     lastName: "",
     email: "",
     phone: "",
-    dateOfBirthDay: "",
     hireDate: DEMO_TODAY,
     status: "active",
     emergencyContact: "",
@@ -85,9 +83,8 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
     if (!email) found.email = "Enter the work email.";
     else if (!EMAIL_PATTERN.test(email)) found.email = "Enter a valid email address, such as name@company.com.";
     else if (employees.some((x) => x.email.toLowerCase() === email.toLowerCase())) found.email = "Another employee already uses this email.";
-    if (v.phone.trim() && !isPhone(v.phone.trim())) found.phone = "Enter a valid phone number (7 to 10 digits).";
+    if (v.phone.trim() && !isPhone(v.phone.trim())) found.phone = "Enter a valid phone number (7 to 15 digits).";
     if (!v.hireDate) found.hireDate = "Choose a hire date.";
-    if (!v.dateOfBirthDay.trim()) found.dateOfBirthDay = "Enter a Birthday.";
     const salary = Number(v.salary);
     if (!v.salary || !Number.isFinite(salary) || salary <= 0) found.salary = "Enter a monthly salary above 0.";
     setErrors(found);
@@ -104,7 +101,6 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
       salary,
       email,
       phone: v.phone.trim() || "-",
-      dateOfBirthDay: v.dateOfBirthDay,
       emergencyContact: v.emergencyContact.trim() || "-",
     });
     router.push(ROUTES.hr.employee(id));
@@ -154,9 +150,6 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
         </Field>
         <Field label="Hire date" htmlFor="new-hire" error={errors.hireDate}>
           <Input id="new-hire" type="date" value={v.hireDate} onChange={onText("hireDate")} invalid={Boolean(errors.hireDate)} />
-        </Field>
-        <Field label="Date Of Birthday" htmlFor="new-hire" error={errors.dateOfBirthDay}>
-          <Input id="new-hire" value={v.dateOfBirthDay} onChange={onText("Birthday")} invalid={Boolean(errors.dateOfBirthDay)} />
         </Field>
         <Field label="Status" htmlFor="new-status">
           <Select id="new-status" value={v.status} options={EMPLOYEE_STATUS_OPTIONS} onChange={set("status")} />

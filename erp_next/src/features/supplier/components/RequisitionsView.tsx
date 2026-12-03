@@ -33,8 +33,8 @@ export function RequisitionsView() {
   const approved = requisitions.filter((r) => r.status === "approved").length;
 
   const makeOrder = (r: Requisition) => {
-    const id = createOrder({ supplierId: r.supplierId, lines: [{ sku: r.sku, qty: r.qty }], requisitionId: r.id });
-    setNotice(id ? `Purchase order ${id} issued. Inventory has been told to expect the goods.` : "The purchase order could not be created. Check the supplier contract.");
+    const result = createOrder({ supplierId: r.supplierId, lines: [{ sku: r.sku, qty: r.qty }], requisitionId: r.id });
+    setNotice(result.ok ? `Purchase order ${result.id} issued. Inventory has been told to expect the goods.` : result.reason);
   };
 
   const columns: Column<Requisition>[] = [

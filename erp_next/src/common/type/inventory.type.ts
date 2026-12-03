@@ -64,7 +64,8 @@ export type InventoryAction =
   | { type: "postCount"; sku: string; countedQty: number; reason: AdjustmentReason; at: string }
   | { type: "setThresholds"; sku: string; minStock: number; reorderQty: number }
   | { type: "createShipments"; movements: Movement[] }
-  | { type: "createReceipts"; movements: Movement[] };
+  | { type: "createReceipts"; movements: Movement[] }
+  | { type: "cancelReceipts"; ids: string[] };
 
 export type InventoryContextValue = InventoryState & {
   units: TrackedUnit[];
@@ -84,4 +85,9 @@ export type InventoryContextValue = InventoryState & {
    * one inbound document per line (stage "in-transit"). Returns the new document ids.
    */
   expectGoods: (poId: string, lines: { sku: string; qty: number }[]) => string[];
+  /**
+   * Supplier handoff: a cancelled purchase order. Removes its inbound documents that are still in transit
+   * and takes their quantity off "in transit". Documents already received are left alone.
+   */
+  cancelExpected: (ids: string[]) => void;
 };
