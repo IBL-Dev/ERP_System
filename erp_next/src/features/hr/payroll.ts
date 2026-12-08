@@ -1,6 +1,7 @@
 import { PAYROLL_RULES } from "@/common/const";
-import type { AttendanceRecord, Employee, LeaveRequest, Payslip } from "@/common/type";
-import { overtimeMinutes, salaryAt } from "./utils";
+import type { Employee, LeaveRequest, OvertimeRecord, PayrollRun, Payslip } from "@/common/type";
+import { countWorkingDays } from "@/lib/date";
+import { salaryAt } from "./utils";
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -14,16 +15,26 @@ export function incomeTax(taxable: number): number {
   return round(tax);
 }
 
-export function computePayslip(employee: Employee, attendance: AttendanceRecord[], leave: LeaveRequest[]): Payslip {
-  const { periodStart, periodEnd, workingDays, hoursPerDay, overtimeMultiplier, allowance, pensionRate } = PAYROLL_RULES;
-  const basic = salaryAt(employee, periodEnd);
-  const hourly = basic / (workingDays * hoursPerDay);
+export type PayPeriod = { periodStart: string; periodEnd: string };
 
-  const otMinutes = attendance
-    .filter((r) => r.employeeId === employee.id && r.date >= periodStart && r.date <= periodEnd)
-    .reduce((total, r) => total + overtimeMinutes(r), 0);
-  const overtimeHours = round(otMinutes / 60);
-  const overtimePay = round(overtimeHours * hourly * overtimeMultiplier);
+/** Weekdays in the period (at least 1), used for the hourly rate and unpaid-leave deduction. */
+export const workingDaysIn = ({ periodStart, periodEnd }: PayPeriod) => Math.max(1, countWorkingDays(periodStart, periodEnd));
+
+/**
+ * One employee's payslip for a pay period. Overtime pay is the total of the overtime records the
+ * Head of HR approved in that period; unpaid leave comes from approved unpaid leave.
+ */
+export function computePayslip(employee: Employee, leave: LeaveRequest[], overtime: OvertimeRecord[], period: PayPeriod): Payslip {
+  const { periodStart, periodEnd } = period;
+  const { allowance, pensionRate } = PAYROLL_RULES;
+  const workingDays = workingDaysIn(period);
+  const basic = salaryAt(employee, periodEnd);
+
+  const approved = overtime.filter(
+    (o) => o.employeeId === employee.id && o.status === "approved" && o.date >= periodStart && o.date <= periodEnd,
+  );
+  const overtimeHours = round(approved.reduce((total, o) => total + o.hours, 0));
+  const overtimePay = round(approved.reduce((total, o) => total + o.totalAmount, 0));
 
   const unpaidLeaveDays = leave
     .filter((l) => l.employeeId === employee.id && l.type === "unpaid" && l.status === "approved" && l.from >= periodStart && l.from <= periodEnd)
@@ -53,3 +64,14 @@ export function computePayslip(employee: Employee, attendance: AttendanceRecord[
   };
 }
 
+/** Employees on the payroll for a period: hired on or before the last day and not terminated. */
+export const onPayroll = (employees: Employee[], period: PayPeriod) =>
+  employees.filter((e) => e.status !== "terminated" && e.hireDate <= period.periodEnd);
+
+export const sumNet = (slips: Payslip[]) => round(slips.reduce((total, p) => total + p.net, 0));
+
+/** Total payout of a run: fixed once finalized, worked out live while it is a draft. */
+export function runPayout(run: PayrollRun, employees: Employee[], leave: LeaveRequest[], overtime: OvertimeRecord[]): number {
+  if (run.totalPayout !== null) return run.totalPayout;
+  return sumNet(onPayroll(employees, run).map((e) => computePayslip(e, leave, overtime, run)));
+}

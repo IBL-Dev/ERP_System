@@ -2,6 +2,39 @@ import type { DepartmentId } from "./navigation.type";
 
 export type Department = DepartmentId | "executive";
 
+/** A department as HR manages it. `id` is the department ID shown on screen (DEP-001). */
+export type DepartmentRecord = {
+  id: string;
+  name: string;
+  code: string;
+  /** Employee who manages the department. */
+  managerId: string | null;
+  description: string;
+};
+
+/** Seniority band of a job position (not a system access role). */
+export type PayGrade = "manager" | "executive" | "staff";
+
+export type JobPosition = {
+  id: string;
+  /** The position name, e.g. "Stock Controller". */
+  name: string;
+  departmentId: string;
+  description: string;
+  payGrade: PayGrade;
+};
+
+export type EmployeeStatus = "active" | "on-leave" | "terminated";
+
+/** A work shift. Staff arriving more than `graceMinutes` after `start` are late. */
+export type ShiftRecord = {
+  id: string;
+  name: string;
+  start: string; // HH:MM
+  end: string; // HH:MM
+  graceMinutes: number;
+};
+
 export type SalaryRecord = { effective: string; amount: number; reason: string };
 
 export type Contract = {
@@ -12,9 +45,13 @@ export type Contract = {
 
 export type Employee = {
   id: string;
-  name: string;
-  jobTitle: string;
-  department: Department;
+  firstName: string;
+  lastName: string;
+  /** Job position (see JobPosition). */
+  positionId: string;
+  /** Department ID (see DepartmentRecord). */
+  department: string;
+  status: EmployeeStatus;
   managerId: string | null;
   email: string;
   phone: string;
@@ -27,14 +64,12 @@ export type Employee = {
   salaryHistory: SalaryRecord[];
 };
 
-export type ShiftId = "day" | "early" | "late";
-export type ShiftDefinition = { label: string; start: string; end: string };
-
 export type AttendanceRecord = {
   id: string;
   employeeId: string;
   date: string;
-  shift: ShiftId;
+  /** Shift ID (see ShiftRecord). */
+  shift: string;
   clockIn: string | null; // HH:MM
   clockOut: string | null; // HH:MM
   absent?: boolean;
@@ -44,6 +79,23 @@ export type AttendanceRecord = {
 };
 
 export type AttendanceStatus = "on-time" | "late" | "open" | "absent";
+
+export type OvertimeStatus = "pending" | "approved" | "rejected";
+
+export type OvertimeRecord = {
+  id: string;
+  employeeId: string;
+  date: string;
+  /** Overtime hours worked. */
+  hours: number;
+  /** Amount paid for each overtime hour. */
+  rate: number;
+  /** hours x rate, stored when the record is saved. */
+  totalAmount: number;
+  reason: string;
+  status: OvertimeStatus;
+  approvedBy: string | null;
+};
 
 export type LeaveType = "annual" | "sick" | "unpaid";
 export type LeaveStatus = "pending" | "approved" | "rejected";
@@ -88,22 +140,44 @@ export type Review = {
   id: string;
   employeeId: string;
   reviewerId: string;
+  /** Review period, e.g. "H2 2026". */
   cycle: string;
   stage: ReviewStage;
-  rating: number | null; // 1-5
+  /** Score from 0 to 100. */
+  score: number | null;
+  reviewDate: string | null;
+  approvedBy: string | null;
   comments: HrComment[];
 };
 
 export type Training = {
   id: string;
   employeeId: string;
-  course: string;
-  hours: number;
-  dueDate: string;
+  /** Training name. */
+  name: string;
+  description: string;
+  /** Free text: a manager, an executive or an outside trainer. */
+  trainer: string;
+  startDate: string;
+  endDate: string;
+  /** Stored status. "Overdue" is shown automatically when the end date has passed (see trainingStatus). */
+  status: TrainingStored;
   completedOn: string | null;
 };
 
-export type TrainingStatus = "completed" | "overdue" | "scheduled";
+export type TrainingStored = "scheduled" | "in-progress" | "completed" | "cancelled";
+export type TrainingStatus = TrainingStored | "overdue";
+
+export type PayrollStatus = "draft" | "finalized" | "paid";
+
+export type PayrollRun = {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  status: PayrollStatus;
+  /** Fixed when the run is finalized. While it is a draft the total is worked out live. */
+  totalPayout: number | null;
+};
 
 export type Payslip = {
   employeeId: string;
@@ -122,43 +196,53 @@ export type Payslip = {
 };
 
 export type HrState = {
+  departments: DepartmentRecord[];
+  positions: JobPosition[];
+  shifts: ShiftRecord[];
   employees: Employee[];
   attendance: AttendanceRecord[];
+  overtime: OvertimeRecord[];
   leave: LeaveRequest[];
   goals: Goal[];
   reviews: Review[];
   training: Training[];
-  payrollFinalized: boolean;
+  payrollRuns: PayrollRun[];
 };
 
 // ---- screen filters ----
-export type DepartmentFilter = Department | "all";
-export type AttendanceRange = "all" | "today";
+export type DepartmentFilter = string;  // a department ID, or "all"
 export type LeaveFilter = "all" | "needs-me" | "mine";
 export type TrainingFilter = TrainingStatus | "all";
 
 // ---- provider API ----
 export type NewEmployee = {
-  name: string;
-  jobTitle: string;
-  department: Department;
+  firstName: string;
+  lastName: string;
+  positionId: string;
+  department: string;
+  status: EmployeeStatus;
   /** Who the employee reports to. */
   managerId: string;
   hireDate: string;
   salary: number;
   email: string;
+  phone: string;
+  emergencyContact: string;
 };
 
 /** Fields that can be changed on an existing employee record. */
 export type EmployeePatch = Partial<
-  Pick<Employee, "name" | "email" | "phone" | "address" | "dateOfBirth" | "emergencyContact" | "jobTitle" | "department" | "managerId" | "contract">
+  Pick<
+    Employee,
+    "firstName" | "lastName" | "email" | "phone" | "address" | "dateOfBirth" | "emergencyContact" | "positionId" | "department" | "status" | "managerId" | "contract"
+  >
 >;
 
 /** One attendance record, entered or corrected by hand. */
 export type AttendanceInput = {
   employeeId: string;
   date: string;
-  shift: ShiftId;
+  shift: string;
   absent: boolean;
   clockIn: string | null;
   clockOut: string | null;
@@ -169,19 +253,47 @@ export type AttendanceInput = {
 
 export type NewGoal = { employeeId: string; title: string; due: string; tasks: string[] };
 
-export type NewTraining = { employeeId: string; course: string; hours: number; dueDate: string };
+export type NewTraining = Pick<Training, "employeeId" | "name" | "description" | "trainer" | "startDate" | "endDate" | "status">;
 
-export type TrainingPatch = Partial<Pick<Training, "course" | "hours" | "dueDate" | "completedOn">>;
+export type TrainingPatch = Partial<Pick<Training, "name" | "description" | "trainer" | "startDate" | "endDate" | "status" | "completedOn">>;
 
-export type NewLeave = { type: LeaveType; from: string; to: string; reason: string };
+export type NewLeave = {
+  employeeId: string;
+  type: LeaveType;
+  from: string;
+  to: string;
+  reason: string;
+  status: LeaveStatus;
+  /** Required when the status is approved or rejected. */
+  approvedBy: string | null;
+};
+
+export type NewDepartment = Omit<DepartmentRecord, "id">;
+export type NewPosition = Omit<JobPosition, "id">;
+export type NewShift = Omit<ShiftRecord, "id">;
+export type NewOvertime = Omit<OvertimeRecord, "id" | "totalAmount">;
+
+export type NewReview = {
+  employeeId: string;
+  period: string;
+  score: number;
+  comment: string;
+  reviewDate: string;
+  approvedBy: string;
+};
+
+export type NewPayrollRun = { periodStart: string; periodEnd: string };
 
 export type HrAction =
   | { type: "addEmployee"; employee: Employee }
   | { type: "updateEmployee"; id: string; patch: EmployeePatch }
   | { type: "saveAttendance"; record: AttendanceRecord }
   | { type: "recordSalaryChange"; employeeId: string; effective: string; amount: number; reason: string }
-  | { type: "clockIn"; employeeId: string; date: string; time: string }
-  | { type: "clockOut"; employeeId: string; date: string; time: string }
+  | { type: "addDepartment"; department: DepartmentRecord }
+  | { type: "addPosition"; position: JobPosition }
+  | { type: "addShift"; shift: ShiftRecord }
+  | { type: "saveOvertime"; record: OvertimeRecord }
+  | { type: "addReview"; review: Review }
   | { type: "requestLeave"; request: LeaveRequest }
   | { type: "decideLeave"; id: string; decision: "approved" | "rejected"; byId: string }
   | { type: "addGoal"; goal: Goal }
@@ -193,9 +305,10 @@ export type HrAction =
   | { type: "addReviewComment"; reviewId: string; comment: HrComment }
   | { type: "addTraining"; training: Training }
   | { type: "updateTraining"; id: string; patch: TrainingPatch }
-  | { type: "advanceReview"; id: string; rating?: number }
+  | { type: "advanceReview"; id: string; score?: number; reviewDate?: string; approvedBy?: string }
   | { type: "completeTraining"; id: string; date: string }
-  | { type: "finalizePayroll" };
+  | { type: "addPayrollRun"; run: PayrollRun }
+  | { type: "setPayrollStatus"; id: string; status: PayrollStatus; totalPayout: number | null };
 
 export type HrContextValue = HrState & {
   employeesById: Record<string, Employee>;
@@ -207,9 +320,19 @@ export type HrContextValue = HrState & {
   /** Adds or corrects one employee's record for one day. Returns an error message, or null. */
   saveAttendance: (input: AttendanceInput) => string | null;
   recordSalaryChange: (employeeId: string, amount: number, effective: string, reason: string) => void;
-  clockIn: () => void;
-  clockOut: () => void;
-  requestLeave: (input: NewLeave) => void;
+  /** Each returns an error message, or null when saved. */
+  addDepartment: (input: NewDepartment) => string | null;
+  addPosition: (input: NewPosition) => string | null;
+  addShift: (input: NewShift) => string | null;
+  saveOvertime: (input: NewOvertime) => string | null;
+  addReview: (input: NewReview) => string | null;
+  /** Records the signed-in approver's decision on a pending overtime record. */
+  decideOvertime: (id: string, decision: "approved" | "rejected") => void;
+  /** Next generated IDs, shown read-only on the forms. */
+  nextEmployeeId: string;
+  nextDepartmentId: string;
+  nextShiftId: string;
+  requestLeave: (input: NewLeave) => string | null;
   decideLeave: (id: string, decision: "approved" | "rejected") => void;
   addGoal: (input: NewGoal) => void;
   /** Only used for goals without a to-do list. */
@@ -218,10 +341,12 @@ export type HrContextValue = HrState & {
   addGoalTask: (goalId: string, text: string) => void;
   removeGoalTask: (goalId: string, taskId: string) => void;
   addGoalComment: (goalId: string, text: string) => void;
-  advanceReview: (id: string, rating?: number) => void;
+  advanceReview: (id: string, score?: number) => void;
   addReviewComment: (reviewId: string, text: string) => void;
   completeTraining: (id: string) => void;
-  addTraining: (input: NewTraining) => void;
-  updateTraining: (id: string, patch: TrainingPatch) => void;
-  finalizePayroll: () => void;
+  addTraining: (input: NewTraining) => string | null;
+  updateTraining: (id: string, patch: TrainingPatch) => string | null;
+  addPayrollRun: (input: NewPayrollRun) => string | null;
+  /** Finalizing fixes the total payout; marking paid follows finalizing. */
+  setPayrollStatus: (id: string, status: PayrollStatus, totalPayout: number | null) => void;
 };

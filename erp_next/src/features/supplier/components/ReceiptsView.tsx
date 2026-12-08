@@ -1,101 +1,118 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { FINANCE_TEAM, PANEL_CLASS, PAYMENT_NOTE_STATUS_META, PO_STATUS_META, PRICE_TOLERANCE_PCT, ROUTES } from "@/common/const";
-import type { Column, PaymentNote, PurchaseOrder } from "@/common/type";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { FINANCE_TEAM, GRN_FILTERS, GRN_STATUS_META, PAYMENT_NOTE_STATUS_META, PO_STATUS_META, ROUTES, WAREHOUSES } from "@/common/const";
+import type { Column, GoodsReceipt, GrnFilter, PaymentNote, PurchaseOrder } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
-import { DescriptionList } from "@/components/ui/DescriptionList";
-import { Field } from "@/components/ui/Field";
-import { Input } from "@/components/ui/Input";
+import { FilterBar } from "@/components/ui/FilterBar";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { Select } from "@/components/ui/Select";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useHr } from "@/features/hr/HrProvider";
 import { useInventory } from "@/features/inventory/InventoryProvider";
-import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useSupplier } from "../SupplierProvider";
-import { isLate, noteDisplayStatus, poDisplayStatus, poTotal, poUnits, round2 } from "../utils";
+import { isLate, noteDisplayStatus, poDisplayStatus, poUnits, ordersAwaitingGrn } from "../utils";
+import { ReceiptForm } from "./ReceiptForm";
 import { SupplierLink } from "./SupplierLink";
 
-/** One order that has reached the warehouse: confirm what was accepted, then tell Finance what to pay. */
-function ConfirmReceiptCard({ po, onDone }: { po: PurchaseOrder; onDone: (message: string) => void }) {
-  const { confirmReceipt } = useSupplier();
-  const { itemsBySku } = useInventory();
-  const ordered = poUnits(po);
-
-  const [accepted, setAccepted] = useState(String(ordered));
-  const [invoice, setInvoice] = useState(String(poTotal(po)));
-  const [error, setError] = useState<string | null>(null);
-
-  const acceptedQty = Number(accepted);
-  const invoiceAmount = Number(invoice);
-  const validQty = Number.isInteger(acceptedQty) && acceptedQty >= 0 && acceptedQty <= ordered;
-  const validInvoice = Number.isFinite(invoiceAmount) && invoiceAmount > 0;
-  const expected = validQty ? round2((poTotal(po) * acceptedQty) / ordered) : 0;
-  const variance = validQty && validInvoice && expected > 0 ? ((invoiceAmount - expected) / expected) * 100 : null;
-
-  const submit = () => {
-    if (!validQty) return setError(`Accepted units must be a whole number from 0 to ${ordered}.`);
-    if (!validInvoice) return setError("Enter the supplier invoice amount.");
-    setError(null);
-    confirmReceipt(po.id, { acceptedQty, invoiceAmount });
-    onDone(`${po.id} confirmed. A payment note for ${formatMoney(invoiceAmount)} was sent to ${FINANCE_TEAM}.`);
-  };
-
-  return (
-    <div className={cn(PANEL_CLASS, "space-y-4")}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{po.id}</h3>
-        <SupplierLink id={po.supplierId} />
-      </div>
-      <DescriptionList
-        items={[
-          ["Items", po.lines.map((l) => `${l.qty} × ${itemsBySku[l.sku]?.name ?? l.sku}`).join(", ")],
-          ["Ordered units", ordered],
-          ["Order value", formatMoney(poTotal(po))],
-        ]}
-      />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Units accepted" htmlFor={`acc-${po.id}`} hint="Fewer than ordered lowers order accuracy.">
-          <Input id={`acc-${po.id}`} type="number" min={0} max={ordered} step={1} value={accepted} onChange={(e) => setAccepted(e.target.value)} invalid={!validQty} className="tabular-nums" />
-        </Field>
-        <Field label="Supplier invoice amount" htmlFor={`inv-${po.id}`} hint={`Expected ${formatMoney(expected)} at contract prices.`}>
-          <Input id={`inv-${po.id}`} type="number" min={0} step={0.01} value={invoice} onChange={(e) => setInvoice(e.target.value)} invalid={!validInvoice} className="tabular-nums" />
-        </Field>
-      </div>
-      <div aria-live="polite" className="text-sm">
-        {variance === null ? null : variance > PRICE_TOLERANCE_PCT ? (
-          <StatusBadge tone="danger">Invoice is {variance.toFixed(1)}% above the contract price</StatusBadge>
-        ) : (
-          <StatusBadge tone="success">Invoice matches the contract price</StatusBadge>
-        )}
-      </div>
-      <Notice tone="danger">{error}</Notice>
-      <Button onClick={submit}>Confirm receipt and send payment note</Button>
-    </div>
-  );
-}
+const warehouseName = (id: string) => WAREHOUSES.find((w) => w.id === id)?.name ?? id;
 
 export function ReceiptsView() {
-  const { orders, paymentNotes } = useSupplier();
+  const router = useRouter();
+  const { orders, receipts, paymentNotes, suppliersById } = useSupplier();
   const { itemsBySku, movements } = useInventory();
+  const { employeesById } = useHr();
+  const [form, setForm] = useState<{ poId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [filter, setFilter] = useState<GrnFilter>("all");
+  const [query, setQuery] = useState("");
 
-  const arrived = orders.filter((o) => poDisplayStatus(o, movements) === "arrived");
+  const awaiting = ordersAwaitingGrn(orders, movements, receipts);
   const onTheWay = orders.filter((o) => poDisplayStatus(o, movements) === "on-the-way");
+  const pending = receipts.filter((r) => r.status === "pending");
   const open = paymentNotes.filter((n) => n.status === "sent");
   const overdue = paymentNotes.filter((n) => noteDisplayStatus(n) === "overdue");
+  const personName = (id: string) => (employeesById[id] ? `${employeesById[id].firstName} ${employeesById[id].lastName}` : id);
 
-  const wayColumns: Column<PurchaseOrder>[] = [
-    { key: "id", header: "Order", cell: (o) => <span className="font-medium">{o.id}</span> },
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return receipts.filter(
+      (r) =>
+        (filter === "all" || r.status === filter) &&
+        (!q || [r.id, r.grnNumber, r.poId, r.supplierId, suppliersById[r.supplierId]?.name ?? ""].some((v) => v.toLowerCase().includes(q))),
+    );
+  }, [receipts, suppliersById, filter, query]);
+
+  const receiptColumns: Column<GoodsReceipt>[] = [
+    { key: "id", header: "Receipt ID", cell: (r) => r.id, sortValue: (r) => r.id },
+    {
+      key: "grn",
+      header: "GRN number",
+      cell: (r) => (
+        <Link href={ROUTES.supplier.receipt(r.id)} className="font-medium text-accent hover:underline">
+          {r.grnNumber}
+        </Link>
+      ),
+      sortValue: (r) => r.grnNumber,
+    },
+    { key: "po", header: "Order ID", cell: (r) => <Link href={ROUTES.supplier.order(r.poId)} className="text-accent hover:underline">{r.poId}</Link>, sortValue: (r) => r.poId },
+    {
+      key: "supplier",
+      header: "Supplier",
+      cell: (r) => (
+        <div>
+          <SupplierLink id={r.supplierId} />
+          <p className="text-xs text-ink-muted">{r.supplierId}</p>
+        </div>
+      ),
+      sortValue: (r) => suppliersById[r.supplierId]?.name ?? r.supplierId,
+    },
+    { key: "warehouse", header: "Warehouse", cell: (r) => `${r.warehouseId} – ${warehouseName(r.warehouseId)}`, sortValue: (r) => r.warehouseId },
+    { key: "date", header: "Received", cell: (r) => formatDate(r.receivedOn), sortValue: (r) => r.receivedOn },
+    { key: "by", header: "Received by", cell: (r) => personName(r.receivedById), sortValue: (r) => personName(r.receivedById) },
+    { key: "status", header: "Status", cell: (r) => <StatusBadge meta={GRN_STATUS_META[r.status]} />, sortValue: (r) => r.status },
+    {
+      key: "actions",
+      header: "Actions",
+      cell: (r) => (
+        <Button size="sm" variant="secondary" aria-label={`View ${r.grnNumber}`} onClick={() => router.push(ROUTES.supplier.receipt(r.id))}>
+          View
+        </Button>
+      ),
+    },
+  ];
+
+  const awaitingColumns: Column<PurchaseOrder>[] = [
+    { key: "id", header: "Order", cell: (o) => <Link href={ROUTES.supplier.order(o.id)} className="font-medium text-accent hover:underline">{o.id}</Link>, sortValue: (o) => o.id },
     { key: "supplier", header: "Supplier", cell: (o) => <SupplierLink id={o.supplierId} /> },
     { key: "items", header: "Items", cell: (o) => o.lines.map((l) => `${l.qty} × ${itemsBySku[l.sku]?.name ?? l.sku}`).join(", ") },
-    { key: "expected", header: "Expected", cell: (o) => formatDate(o.expectedOn) },
+    { key: "units", header: "Ordered units", align: "right", cell: (o) => poUnits(o), sortValue: (o) => poUnits(o) },
+    { key: "expected", header: "Expected", cell: (o) => formatDate(o.expectedOn), sortValue: (o) => o.expectedOn },
+    {
+      key: "action",
+      header: "Action",
+      cell: (o) => (
+        <Button size="sm" aria-label={`Create goods receipt for ${o.id}`} onClick={() => { setNotice(null); setForm({ poId: o.id }); }}>
+          Create GRN
+        </Button>
+      ),
+    },
+  ];
+
+  const wayColumns: Column<PurchaseOrder>[] = [
+    { key: "id", header: "Order", cell: (o) => <Link href={ROUTES.supplier.order(o.id)} className="font-medium text-accent hover:underline">{o.id}</Link>, sortValue: (o) => o.id },
+    { key: "supplier", header: "Supplier", cell: (o) => <SupplierLink id={o.supplierId} /> },
+    { key: "items", header: "Items", cell: (o) => o.lines.map((l) => `${l.qty} × ${itemsBySku[l.sku]?.name ?? l.sku}`).join(", ") },
+    { key: "expected", header: "Expected", cell: (o) => formatDate(o.expectedOn), sortValue: (o) => o.expectedOn },
     {
       key: "status",
       header: "Status",
@@ -104,13 +121,13 @@ export function ReceiptsView() {
   ];
 
   const noteColumns: Column<PaymentNote>[] = [
-    { key: "id", header: "Payment note", cell: (n) => <span className="font-medium">{n.id}</span> },
-    { key: "po", header: "Order", cell: (n) => n.poId },
+    { key: "id", header: "Payment note", cell: (n) => <span className="font-medium">{n.id}</span>, sortValue: (n) => n.id },
+    { key: "po", header: "Order", cell: (n) => n.poId, sortValue: (n) => n.poId },
     { key: "supplier", header: "Supplier", cell: (n) => <SupplierLink id={n.supplierId} /> },
-    { key: "amount", header: "Amount", align: "right", cell: (n) => formatMoney(n.amount) },
-    { key: "sent", header: "Sent", cell: (n) => formatDate(n.sentOn) },
-    { key: "due", header: "Pay by", cell: (n) => formatDate(n.dueOn) },
-    { key: "status", header: "Status", cell: (n) => <StatusBadge meta={PAYMENT_NOTE_STATUS_META[noteDisplayStatus(n)]} /> },
+    { key: "amount", header: "Amount", align: "right", cell: (n) => formatMoney(n.amount), sortValue: (n) => n.amount },
+    { key: "sent", header: "Sent", cell: (n) => formatDate(n.sentOn), sortValue: (n) => n.sentOn },
+    { key: "due", header: "Pay by", cell: (n) => formatDate(n.dueOn), sortValue: (n) => n.dueOn },
+    { key: "status", header: "Status", cell: (n) => <StatusBadge meta={PAYMENT_NOTE_STATUS_META[noteDisplayStatus(n)]} />, sortValue: (n) => noteDisplayStatus(n) },
   ];
 
   return (
@@ -118,36 +135,57 @@ export function ReceiptsView() {
       <PageHeader
         title="Goods receipt and payment notes"
         code="SUP07"
-        description={`When goods arrive in the warehouse, confirm what was accepted and send ${FINANCE_TEAM} a payment note for the supplier.`}
+        description={`When goods arrive in the warehouse, create a goods receipt (GRN) with what was accepted. Confirming it sends ${FINANCE_TEAM} a payment note for the supplier. Receipts are voided, never deleted.`}
         actions={
-          <Link href={ROUTES.inventory.movements} className="text-sm text-accent hover:underline">
-            Receive goods in Inventory
-          </Link>
+          <>
+            {!form && <Button onClick={() => { setNotice(null); setForm({}); }}>New goods receipt</Button>}
+            <Link href={ROUTES.inventory.movements} className="text-sm text-accent hover:underline">
+              Receive goods in Inventory
+            </Link>
+          </>
         }
       />
 
       <StatGrid>
-        <StatTile label="Arrived, confirm receipt" value={arrived.length} tone={arrived.length ? "warning" : undefined} />
-        <StatTile label="Still on the way" value={onTheWay.length} />
+        <StatTile label="Arrived, create GRN" value={awaiting.length} tone={awaiting.length ? "warning" : undefined} />
+        <StatTile label="GRNs pending confirmation" value={pending.length} tone={pending.length ? "warning" : undefined} />
         <StatTile label="Payment notes open" value={open.length} hint={formatMoney(open.reduce((t, n) => t + n.amount, 0))} />
         <StatTile label="Overdue to pay" value={overdue.length} tone={overdue.length ? "danger" : undefined} />
       </StatGrid>
 
-      <Notice>{notice}</Notice>
+      <Notice tone="success">{notice}</Notice>
+
+      {form && (
+        <ReceiptForm
+          key={form.poId ?? "new"}
+          poId={form.poId}
+          onCancel={() => setForm(null)}
+          onSaved={(id, message) => {
+            setForm(null);
+            setNotice(message);
+            router.push(ROUTES.supplier.receipt(id));
+          }}
+        />
+      )}
 
       <section aria-labelledby="arrived" className="mb-8">
-        <h2 id="arrived" className="mb-3 font-semibold">Arrived in the warehouse</h2>
-        {arrived.length === 0 ? (
-          <p className="text-sm text-ink-muted">
-            Nothing is waiting. Orders appear here once Inventory marks the goods as received in Goods flow.
-          </p>
-        ) : (
-          <div className="grid gap-4 xl:grid-cols-2">
-            {arrived.map((po) => (
-              <ConfirmReceiptCard key={po.id} po={po} onDone={setNotice} />
-            ))}
-          </div>
-        )}
+        <h2 id="arrived" className="mb-3 font-semibold">Arrived in the warehouse, no GRN yet</h2>
+        <DataTable
+          caption="Orders waiting for a goods receipt"
+          columns={awaitingColumns}
+          rows={awaiting}
+          rowKey={(o) => o.id}
+          empty="Nothing is waiting. Orders appear here once Inventory marks the goods as received in Goods flow."
+        />
+      </section>
+
+      <section aria-labelledby="grns" className="mb-8">
+        <h2 id="grns" className="mb-3 font-semibold">Goods receipts</h2>
+        <FilterBar>
+          <SearchInput id="grn-search" label="Search goods receipts" value={query} onChange={setQuery} placeholder="Search GRN, order or supplier" />
+          <Select variant="filter" id="grn-filter" label="Status" value={filter} onChange={setFilter} options={GRN_FILTERS} />
+        </FilterBar>
+        <DataTable caption="Goods receipts" columns={receiptColumns} rows={rows} rowKey={(r) => r.id} paginate empty="No goods receipts match your selection." />
       </section>
 
       <section aria-labelledby="way" className="mb-8">
@@ -161,7 +199,7 @@ export function ReceiptsView() {
           {FINANCE_TEAM} approves, schedules and pays these in{" "}
           <Link href={ROUTES.finance.payables} className="text-accent hover:underline">Finance, Accounts payable</Link>.
         </Notice>
-        <DataTable caption="Supplier payment notes" columns={noteColumns} rows={paymentNotes} rowKey={(n) => n.id} empty="No payment notes yet." />
+        <DataTable caption="Supplier payment notes" columns={noteColumns} rows={paymentNotes} rowKey={(n) => n.id} paginate empty="No payment notes yet." />
       </section>
     </>
   );

@@ -5,16 +5,22 @@ import { useRef, useState, type FormEvent } from "react";
 import { LOGIN_COPY, ROUTES } from "@/common/const";
 import type { LoginErrors, LoginValues, LoginVariant } from "@/common/type";
 import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Notice";
 import { TextField } from "@/components/ui/TextField";
+import { signIn } from "@/features/session/authApi";
+import { loginErrorMessage } from "../errors";
 import { validateLogin } from "../validation";
 
 export function LoginForm({ variant = "user" }: { variant?: LoginVariant }) {
   const router = useRouter();
   const copy = LOGIN_COPY[variant];
-  const [values, setValues] = useState<LoginValues>({ username: "", password: "" });
+  const [values, setValues] = useState<LoginValues>({ email: "", password: "" });
   const [errors, setErrors] = useState<LoginErrors>({});
   const [showPassword, setShowPassword] = useState(false);
-  const userRef = useRef<HTMLInputElement>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false); // blocks a second submit before React re-renders
+  const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
   const update = (field: keyof LoginValues) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -22,17 +28,26 @@ export function LoginForm({ variant = "user" }: { variant?: LoginVariant }) {
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
 
     const found = validateLogin(values);
     setErrors(found);
-    if (found.username) return userRef.current?.focus();
+    setFormError(null);
+    if (found.email) return emailRef.current?.focus();
     if (found.password) return passwordRef.current?.focus();
 
-    // TODO: call the authentication API here (use `variant` to pick user vs admin endpoint).
-    // Until then any non-empty user and password opens Easy Access.
-    router.push(ROUTES.home);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await signIn(values.email, values.password);
+      router.push(ROUTES.home); // stays disabled while the page changes
+    } catch (error) {
+      setFormError(loginErrorMessage(error));
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -44,18 +59,25 @@ export function LoginForm({ variant = "user" }: { variant?: LoginVariant }) {
       <h1 className="text-lg font-semibold">{copy.title}</h1>
       <p className="mt-1 text-sm text-ink-muted">{copy.hint}</p>
 
+      <div className={formError ? "mt-4" : undefined}>
+        <Notice tone="danger">{formError}</Notice>
+      </div>
+
       <div className="mt-6 space-y-4">
         <TextField
-          ref={userRef}
-          label="User"
-          name="username"
+          ref={emailRef}
+          label="Email"
+          name="email"
+          type="email"
+          inputMode="email"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
           autoFocus
-          value={values.username}
-          onChange={update("username")}
-          error={errors.username}
+          readOnly={submitting}
+          value={values.email}
+          onChange={update("email")}
+          error={errors.email}
         />
         <TextField
           ref={passwordRef}
@@ -63,6 +85,7 @@ export function LoginForm({ variant = "user" }: { variant?: LoginVariant }) {
           name="password"
           type={showPassword ? "text" : "password"}
           autoComplete="current-password"
+          readOnly={submitting}
           value={values.password}
           onChange={update("password")}
           error={errors.password}
@@ -85,7 +108,9 @@ export function LoginForm({ variant = "user" }: { variant?: LoginVariant }) {
       </div>
 
       <div className="mt-6 sm:pl-[8rem]">
-        <Button type="submit">{copy.submit}</Button>
+        <Button type="submit" disabled={submitting} aria-busy={submitting}>
+          {submitting ? copy.submitting : copy.submit}
+        </Button>
       </div>
     </form>
   );

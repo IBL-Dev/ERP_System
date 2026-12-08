@@ -34,8 +34,10 @@ export const ROUTES = {
     requisitions: "/supplier/requisitions",
     orders: "/supplier/orders",
     newOrder: "/supplier/orders/new",
+    order: (id: string) => `/supplier/orders/${id}`,
     performance: "/supplier/performance",
     receipts: "/supplier/receipts",
+    receipt: (id: string) => `/supplier/receipts/${id}`,
   },
   sales: {
     overview: "/sales",
@@ -60,5 +62,10 @@ export const ROUTES = {
     reviews: "/hr/talent/reviews",
     training: "/hr/talent/training",
     payroll: "/hr/payroll",
+    payslips: "/hr/payroll/payslips",
+    departments: "/hr/departments",
+    positions: "/hr/positions",
+    shifts: "/hr/shifts",
+    overtime: "/hr/overtime",
   },
 } as const;

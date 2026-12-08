@@ -83,6 +83,16 @@ export function inventoryReducer(state: InventoryState, action: InventoryAction)
       return { ...state, items, movements: [...action.movements, ...state.movements] };
     }
 
+    case "cancelReceipts": {
+      const removed = state.movements.filter((m) => action.ids.includes(m.id) && m.kind === "inbound" && m.stage === "in-transit");
+      if (removed.length === 0) return state;
+      const items = state.items.map((item) => {
+        const outgoing = removed.filter((m) => m.sku === item.sku).reduce((t, m) => t + m.qty, 0);
+        return outgoing ? { ...item, qty: { ...item.qty, inTransit: Math.max(0, item.qty.inTransit - outgoing) } } : item;
+      });
+      return { ...state, items, movements: state.movements.filter((m) => !removed.includes(m)) };
+    }
+
     case "setThresholds":
       return {
         ...state,

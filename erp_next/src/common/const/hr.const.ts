@@ -1,25 +1,33 @@
 import type {
-  AttendanceRange,
   AttendanceStatus,
+  Contract,
   Department,
   DepartmentFilter,
+  EmployeeStatus,
   GoalStatus,
   Holiday,
   LeaveFilter,
   LeaveStatus,
   LeaveType,
+  OvertimeStatus,
+  PayGrade,
+  PayrollStatus,
   ReviewStage,
   SelectOption,
-  ShiftDefinition,
-  ShiftId,
-  Contract,
   ToneMeta,
   TrainingFilter,
   TrainingStatus,
+  TrainingStored,
 } from "../type";
 
 /** The managing director: approves leave for department heads. */
 export const EXECUTIVE_ID = "EMP-1001";
+
+/**
+ * The Head of HR (the HR Manager). The only person named as "Approved by" on leave, overtime and
+ * performance reviews. This is a data value, not a system access role: access roles are not decided yet.
+ */
+export const HEAD_OF_HR_ID = "EMP-1003";
 
 export const DEPARTMENT_LABEL: Record<Department, string> = {
   executive: "Executive",
@@ -34,7 +42,7 @@ export const DEPARTMENT_LABEL: Record<Department, string> = {
 export const DEPARTMENT_HEAD: Record<Department, string> = {
   executive: EXECUTIVE_ID,
   finance: "EMP-1002",
-  hr: "EMP-1003",
+  hr: HEAD_OF_HR_ID,
   inventory: "EMP-1004",
   supplier: "EMP-1005",
   sales: "EMP-1006",
@@ -58,18 +66,6 @@ export const STAFF_NAMES: Record<string, string> = {
   "EMP-1014": "Mateo Silva",
 };
 
-const DEPARTMENT_IDS = Object.keys(DEPARTMENT_LABEL) as Department[];
-
-export const DEPARTMENT_OPTIONS: readonly SelectOption<Department>[] = DEPARTMENT_IDS.map((value) => ({
-  value,
-  label: DEPARTMENT_LABEL[value],
-}));
-
-export const DEPARTMENT_FILTERS: readonly SelectOption<DepartmentFilter>[] = [
-  { value: "all", label: "All departments" },
-  ...DEPARTMENT_OPTIONS,
-];
-
 export const CONTRACT_LABEL = {
   permanent: "Permanent",
   "fixed-term": "Fixed term",
@@ -77,15 +73,8 @@ export const CONTRACT_LABEL = {
 } as const;
 
 // ---------- time and attendance ----------
-export const SHIFTS: Record<ShiftId, ShiftDefinition> = {
-  day: { label: "Day shift", start: "08:00", end: "17:00" },
-  early: { label: "Early shift", start: "06:00", end: "15:00" },
-  late: { label: "Late shift", start: "14:00", end: "23:00" },
-};
-
 export const BREAK_MINUTES = 60;
 export const STANDARD_PAID_MINUTES = 8 * 60;
-export const LATE_GRACE_MINUTES = 10;
 
 export const ATTENDANCE_META: Record<AttendanceStatus, ToneMeta> = {
   "on-time": { label: "On time", tone: "success" },
@@ -94,9 +83,21 @@ export const ATTENDANCE_META: Record<AttendanceStatus, ToneMeta> = {
   absent: { label: "Absent", tone: "danger" },
 };
 
-export const ATTENDANCE_RANGES: readonly SelectOption<AttendanceRange>[] = [
-  { value: "all", label: "Last 6 working days" },
-  { value: "today", label: "Today only" },
+/** Rows per page on tables that paginate. 0 stands for "All". */
+export const PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
+  { value: "10", label: "10" },
+  { value: "50", label: "50" },
+  { value: "100", label: "100" },
+  { value: "0", label: "All" },
+];
+export const DEFAULT_PAGE_SIZE = 10;
+
+export const ATTENDANCE_STATUS_FILTERS: readonly SelectOption<AttendanceStatus | "all">[] = [
+  { value: "all", label: "All statuses" },
+  { value: "on-time", label: ATTENDANCE_META["on-time"].label },
+  { value: "late", label: ATTENDANCE_META.late.label },
+  { value: "open", label: ATTENDANCE_META.open.label },
+  { value: "absent", label: ATTENDANCE_META.absent.label },
 ];
 
 // ---------- leave ----------
@@ -147,30 +148,73 @@ export const REVIEW_META: Record<ReviewStage, ToneMeta> = {
   completed: { label: "Completed", tone: "success" },
 };
 
-export const RATING_OPTIONS: readonly SelectOption[] = [
-  { value: "", label: "Rating" },
-  ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} of 5` })),
-];
-
 export const TRAINING_META: Record<TrainingStatus, ToneMeta> = {
   completed: { label: "Completed", tone: "success" },
   overdue: { label: "Overdue", tone: "danger" },
   scheduled: { label: "Scheduled", tone: "info" },
+  "in-progress": { label: "In progress", tone: "info" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
 export const TRAINING_FILTERS: readonly SelectOption<TrainingFilter>[] = [
-  { value: "all", label: "All courses" },
+  { value: "all", label: "All trainings" },
   { value: "scheduled", label: "Scheduled" },
+  { value: "in-progress", label: "In progress" },
   { value: "overdue", label: "Overdue" },
   { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
-// ---------- editing forms ----------
-export const SHIFT_OPTIONS: readonly SelectOption<ShiftId>[] = (Object.keys(SHIFTS) as ShiftId[]).map((value) => ({
-  value,
-  label: `${SHIFTS[value].label} (${SHIFTS[value].start}-${SHIFTS[value].end})`,
-}));
+/** Statuses a person can pick. "Overdue" is worked out from the end date. */
+export const TRAINING_STATUS_OPTIONS: readonly SelectOption<TrainingStored>[] = [
+  { value: "scheduled", label: "Scheduled" },
+  { value: "in-progress", label: "In progress" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
+/** Performance scores run from 0 to 100. */
+export const SCORE_MIN = 0;
+export const SCORE_MAX = 100;
+
+// ---------- employees, positions, overtime, payroll ----------
+export const PAY_GRADE_LABEL: Record<PayGrade, string> = { manager: "Manager", executive: "Executive", staff: "Staff" };
+export const PAY_GRADE_OPTIONS: readonly SelectOption<PayGrade>[] = (Object.keys(PAY_GRADE_LABEL) as PayGrade[]).map(
+  (value) => ({ value, label: PAY_GRADE_LABEL[value] }),
+);
+
+export const EMPLOYEE_STATUS_META: Record<EmployeeStatus, ToneMeta> = {
+  active: { label: "Active", tone: "success" },
+  "on-leave": { label: "On leave", tone: "warning" },
+  terminated: { label: "Terminated", tone: "danger" },
+};
+export const EMPLOYEE_STATUS_OPTIONS: readonly SelectOption<EmployeeStatus>[] = (
+  Object.keys(EMPLOYEE_STATUS_META) as EmployeeStatus[]
+).map((value) => ({ value, label: EMPLOYEE_STATUS_META[value].label }));
+
+export const OVERTIME_STATUS_META: Record<OvertimeStatus, ToneMeta> = {
+  pending: { label: "Pending", tone: "warning" },
+  approved: { label: "Approved", tone: "success" },
+  rejected: { label: "Rejected", tone: "danger" },
+};
+export const OVERTIME_STATUS_OPTIONS: readonly SelectOption<OvertimeStatus>[] = (
+  Object.keys(OVERTIME_STATUS_META) as OvertimeStatus[]
+).map((value) => ({ value, label: OVERTIME_STATUS_META[value].label }));
+
+export const LEAVE_STATUS_OPTIONS: readonly SelectOption<LeaveStatus>[] = (
+  Object.keys(LEAVE_STATUS_META) as LeaveStatus[]
+).map((value) => ({ value, label: LEAVE_STATUS_META[value].label }));
+
+export const PAYROLL_STATUS_META: Record<PayrollStatus, ToneMeta> = {
+  draft: { label: "Draft", tone: "warning" },
+  finalized: { label: "Finalized", tone: "info" },
+  paid: { label: "Paid", tone: "success" },
+};
+
+/** The "all departments" choice on department filters. */
+export const ALL_DEPARTMENTS: DepartmentFilter = "all";
+
+// ---------- editing forms ----------
 export const ATTENDANCE_ENTRY_OPTIONS: readonly SelectOption[] = [
   { value: "present", label: "Present" },
   { value: "absent", label: "Absent" },

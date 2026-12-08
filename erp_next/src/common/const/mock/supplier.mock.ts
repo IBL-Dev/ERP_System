@@ -1,11 +1,14 @@
 import { addDays } from "@/lib/date";
+import { performanceFor } from "@/features/supplier/utils";
 import type {
   DeliveryRecord,
+  GoodsReceipt,
   PaymentNote,
   PurchaseOrder,
   Requisition,
   Supplier,
   SupplierContract,
+  SupplierPerformance,
   SupplierState,
 } from "../../type";
 
@@ -14,31 +17,35 @@ import type {
 const supplier = (
   n: number,
   name: string,
-  contact: string,
+  firstName: string,
+  lastName: string,
+  designation: string,
   category: string,
-  paymentTermsDays: number,
   leadTimeDays: number,
-  supplierSince: string,
+  createdAt: string,
+  rating: number,
 ): Supplier => ({
   id: `S-${String(n).padStart(3, "0")}`,
+  firstName,
+  lastName,
+  designation,
   name,
-  contact,
-  email: `${contact.toLowerCase().replace(/[^a-z ]/g, "").replace(/ /g, ".")}@${name.toLowerCase().replace(/[^a-z]/g, "")}.example`,
+  email: `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z.]/g, "") + `@${name.toLowerCase().replace(/[^a-z]/g, "")}.example`,
   phone: `555-04${String(n).padStart(2, "0")}`,
   address: `${20 + n * 11} Industrial Park Road`,
   category,
-  paymentTermsDays,
   leadTimeDays,
   status: "active",
-  supplierSince,
+  rating,
+  createdAt,
 });
 
 const SUPPLIERS: Supplier[] = [
-  supplier(1, "Zenith Electronics", "Kai Lindgren", "Electronics", 30, 14, "2021-02-10"),
-  supplier(2, "Packwell Supplies", "Isla Moreno", "Packaging", 14, 7, "2020-08-24"),
-  supplier(3, "PureCare Hygiene", "Dev Patel", "Hygiene and safety", 30, 10, "2022-05-16"),
-  supplier(4, "NutriFresh Foods", "Camille Roy", "Food", 21, 12, "2023-01-09"),
-  supplier(5, "PowerLift Industrial", "Bruno Keller", "Industrial equipment", 45, 21, "2021-11-01"),
+  supplier(1, "Zenith Electronics", "Kai", "Lindgren", "Sales Manager", "Electronics", 14, "2021-02-10", 4),
+  supplier(2, "Packwell Supplies", "Isla", "Moreno", "Account Manager", "Packaging", 7, "2020-08-24", 5),
+  supplier(3, "PureCare Hygiene", "Dev", "Patel", "Key Account Lead", "Hygiene and safety", 10, "2022-05-16", 4),
+  supplier(4, "NutriFresh Foods", "Camille", "Roy", "Regional Sales Lead", "Food", 12, "2023-01-09", 3),
+  supplier(5, "PowerLift Industrial", "Bruno", "Keller", "Sales Director", "Industrial equipment", 21, "2021-11-01", 3),
 ];
 
 const contract = (
@@ -47,23 +54,42 @@ const contract = (
   title: string,
   start: string,
   end: string,
+  paymentTermsDays: number,
   terms: string,
+  file: SupplierContract["file"],
   prices: Record<string, number>,
-): SupplierContract => ({ id: `SC-${String(n).padStart(3, "0")}`, supplierId, title, start, end, terms, prices });
+): SupplierContract => ({
+  id: `SC-${String(n).padStart(3, "0")}`,
+  supplierId,
+  contractNumber: `CN-${start.slice(0, 4)}-${String(n).padStart(3, "0")}`,
+  title,
+  start,
+  end,
+  paymentTermsDays,
+  terms,
+  file,
+  prices,
+});
+
+const pdf = (name: string, size: number) => ({ name, size, type: "application/pdf" });
 
 const CONTRACTS: SupplierContract[] = [
-  contract(1, "S-001", "Annual supply agreement", "2026-04-01", "2027-03-31", "Prices fixed for the term. Delivery within 14 days. 30 days payment.", { "BC-2000": 82, "LP-1400": 690, "FL-48": 470 }),
-  contract(2, "S-002", "Packaging supply agreement", "2026-02-01", "2027-01-31", "Volume rebate paid yearly. Delivery within 7 days. 14 days payment.", { "LB-100": 4.1, "CT-4030": 0.72, "WF-500": 9.8 }),
-  contract(3, "S-003", "Hygiene and safety supply", "2025-12-11", "2026-12-10", "Delivery within 10 days. 30 days payment. Renewal to be agreed.", { "HS-500": 2.9, "SG-L": 2.1 }),
-  contract(4, "S-004", "Food supply agreement", "2026-03-01", "2027-02-28", "Short shelf life: minimum 6 months remaining at delivery. 21 days payment.", { "PB-24": 21 }),
-  contract(5, "S-005", "Industrial equipment agreement", "2025-11-01", "2026-10-31", "Delivery within 21 days. 45 days payment. Contract has ended.", { "FL-48": 455, "WF-500": 9.2, "SG-L": 2.2 }),
+  contract(1, "S-001", "Annual supply agreement", "2026-04-01", "2027-03-31", 30, "Prices fixed for the term. Delivery within 14 days.", pdf("zenith-supply-agreement.pdf", 184320), { "BC-2000": 82, "LP-1400": 690, "FL-48": 470 }),
+  contract(2, "S-002", "Packaging supply agreement", "2026-02-01", "2027-01-31", 14, "Volume rebate paid yearly. Delivery within 7 days.", pdf("packwell-supply-agreement.pdf", 142080), { "LB-100": 4.1, "CT-4030": 0.72, "WF-500": 9.8 }),
+  contract(3, "S-003", "Hygiene and safety supply", "2025-12-11", "2026-12-10", 30, "Delivery within 10 days. Renewal to be agreed.", null, { "HS-500": 2.9, "SG-L": 2.1 }),
+  contract(4, "S-004", "Food supply agreement", "2026-03-01", "2027-02-28", 21, "Short shelf life: minimum 6 months remaining at delivery.", null, { "PB-24": 21 }),
+  contract(5, "S-005", "Industrial equipment agreement", "2025-11-01", "2026-10-31", 45, "Delivery within 21 days. Contract has ended.", pdf("powerlift-agreement.pdf", 211968), { "FL-48": 455, "WF-500": 9.2, "SG-L": 2.2 }),
 ];
 
 const supplierOf = (id: string) => SUPPLIERS.find((s) => s.id === id)!;
+let lineSeq = 7000;
+const line = (sku: string, qty: number, unitPrice: number) => ({ id: `OI-${++lineSeq}`, sku, qty, unitPrice });
+const contractOf = (id: string) => CONTRACTS.find((c) => c.supplierId === id)!;
 const priceOf = (supplierId: string, sku: string) => CONTRACTS.find((c) => c.supplierId === supplierId)!.prices[sku];
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const ORDERS: PurchaseOrder[] = [];
+const RECEIPTS: GoodsReceipt[] = [];
 const DELIVERIES: DeliveryRecord[] = [];
 const NOTES: PaymentNote[] = [];
 
@@ -84,7 +110,7 @@ for (const [num, supplierId, sku, qty, createdOn, movementId] of OPEN_SEEDS) {
     supplierId,
     createdOn,
     expectedOn: addDays(createdOn, supplierOf(supplierId).leadTimeDays),
-    lines: [{ sku, qty, unitPrice: priceOf(supplierId, sku) }],
+    lines: [line(sku, qty, priceOf(supplierId, sku))],
     requisitionId: null,
     movementIds: [movementId],
     status: "issued",
@@ -127,11 +153,25 @@ CLOSED_SEEDS.forEach(([num, supplierId, sku, qty, orderedOn, promised, taken, ac
     supplierId,
     createdOn: orderedOn,
     expectedOn: promisedOn,
-    lines: [{ sku, qty, unitPrice: price }],
+    lines: [line(sku, qty, price)],
     requisitionId: null,
     movementIds: [],
-    status: "closed",
+    // Paid orders are closed; the rest are received and waiting for Finance to pay.
+    status: paid ? "closed" : "received",
     paymentNoteId: noteId,
+  });
+  RECEIPTS.push({
+    id: `RC-${1001 + i}`,
+    grnNumber: `GRN-${6001 + i}`,
+    poId: `PO-${num}`,
+    supplierId,
+    warehouseId: "WH-01",
+    receivedOn,
+    receivedById: "EMP-1007",
+    status: "confirmed",
+    acceptedQty: accepted,
+    invoiceAmount: round2(expectedValue * factor),
+    voidReason: null,
   });
   DELIVERIES.push({
     id: `D-${num}`,
@@ -151,7 +191,7 @@ CLOSED_SEEDS.forEach(([num, supplierId, sku, qty, orderedOn, promised, taken, ac
     supplierId,
     amount: round2(expectedValue * factor),
     sentOn: receivedOn,
-    dueOn: addDays(receivedOn, supplierOf(supplierId).paymentTermsDays),
+    dueOn: addDays(receivedOn, contractOf(supplierId).paymentTermsDays),
     paidOn: paid ? [addDays(receivedOn, 10), "2026-11-10"].sort()[0] : null,
     status: paid ? "paid" : "sent",
   });
@@ -200,11 +240,19 @@ const REQUISITIONS: Requisition[] = [
 const linked = ORDERS.find((o) => o.id === "PO-4504");
 if (linked) linked.requisitionId = "PR-1005";
 
+// ---------- performance records: one per supplier for Q3 2026, worked out from the deliveries above ----------
+const PERFORMANCE: SupplierPerformance[] = SUPPLIERS.flatMap((s, i) => {
+  const figures = performanceFor(s.id, "2026-07-01", "2026-09-30", DELIVERIES);
+  return figures ? [{ id: `SP-${String(i + 1).padStart(3, "0")}`, supplierId: s.id, periodStart: "2026-07-01", periodEnd: "2026-09-30", ...figures }] : [];
+});
+
 export const INITIAL_STATE: SupplierState = {
   suppliers: SUPPLIERS,
   contracts: CONTRACTS,
   requisitions: REQUISITIONS,
   orders: ORDERS,
+  receipts: RECEIPTS.reverse(),
   deliveries: DELIVERIES,
   paymentNotes: NOTES.reverse(),
+  performance: PERFORMANCE,
 };

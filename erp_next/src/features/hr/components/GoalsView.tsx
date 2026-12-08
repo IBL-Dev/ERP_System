@@ -12,7 +12,7 @@ import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { cn } from "@/lib/cn";
 import { useHr } from "../HrProvider";
-import { goalStatus } from "../utils";
+import { fullName, goalStatus } from "../utils";
 import { GoalCard } from "./GoalCard";
 
 export function GoalsView() {
@@ -27,7 +27,7 @@ export function GoalsView() {
   const [point, setPoint] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const employeeOptions = employees.map((e) => ({ value: e.id, label: e.name }));
+  const employeeOptions = employees.map((e) => ({ value: e.id, label: fullName(e) }));
   const filterOptions = [{ value: "all", label: "All employees" }, ...employeeOptions];
   const shown = goals.filter((g) => who === "all" || g.employeeId === who);
 
