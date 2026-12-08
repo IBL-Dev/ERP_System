@@ -13,12 +13,12 @@ function normalizePath(href: string): string {
 }
 
 /**
- * The single place that decides page access. SUPER_ADMIN opens everything;
- * ADMIN opens everything except the Super Admin-only prefixes.
- * UI demo only: the backend must enforce the same rule in a later phase.
+ * The single place that decides page access. super_admin opens everything;
+ * every other role opens everything except the Super Admin-only prefixes.
+ * Frontend convenience only: the backend guards are the real authorization.
  */
 export function canAccessHref(role: Role, href: string): boolean {
-  if (role === "SUPER_ADMIN") return true;
+  if (role === "super_admin") return true;
   const path = normalizePath(href);
   return !SUPER_ADMIN_ONLY_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }

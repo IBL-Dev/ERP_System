@@ -76,7 +76,7 @@ export function MenuTree() {
   const menu = useMemo(() => filterMenu(role, MENU), [role]);
 
   const [open, setOpen] = useState<Set<string>>(
-    () => new Set([...MENU_ROOT_IDS, department, ...(ancestorIds(pathname) ?? [])]),
+    () => new Set([...MENU_ROOT_IDS, ...(department ? [department] : []), ...(ancestorIds(pathname) ?? [])]),
   );
 
   // Keep the path to the current screen expanded (e.g. after typing a transaction code).

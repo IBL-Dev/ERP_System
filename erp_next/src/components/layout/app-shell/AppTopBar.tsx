@@ -1,13 +1,19 @@
 "use client";
 
-import Link from "next/link";
-import { ROUTES } from "@/common/const";
+import { useState } from "react";
 import { SystemMenu } from "@/components/layout/top-bar/SystemMenu";
 import { useSession } from "@/features/session/SessionProvider";
-import { signOutSession } from "@/features/session/storage";
+import { signOut } from "@/features/session/authApi";
 
 export function AppTopBar() {
   const session = useSession();
+  const [loggingOff, setLoggingOff] = useState(false);
+
+  // signOut() clears the auth state; SessionProvider then sends the user to the login page.
+  const logOff = () => {
+    setLoggingOff(true);
+    void signOut();
+  };
 
   return (
     <header className="border-b border-line bg-shell text-shell-fg">
@@ -17,13 +23,14 @@ export function AppTopBar() {
           <span className="hidden px-2 sm:inline">
             {session.userId} · {session.responsibility}
           </span>
-          <Link
-            href={ROUTES.login}
-            onClick={signOutSession}
-            className="flex h-7 items-center rounded px-3 hover:bg-shell-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+          <button
+            type="button"
+            onClick={logOff}
+            disabled={loggingOff}
+            className="flex h-7 items-center rounded px-3 hover:bg-shell-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent disabled:opacity-60"
           >
             Log off
-          </Link>
+          </button>
         </div>
       </div>
     </header>

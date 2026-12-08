@@ -1,26 +1,18 @@
-import type { Session } from "../type";
+import type { DepartmentId, Role } from "../type";
+
+export const ROLES: readonly Role[] = ["super_admin", "admin", "Hr_manager", "Hr_executive"];
+
+export const DEPARTMENT_IDS: readonly DepartmentId[] = ["inventory", "finance", "hr", "supplier", "sales"];
 
 /**
- * Mock users until real authentication exists. Both point at existing HR employee records,
- * so approvals and attribution inside the departments keep working.
- * The user name typed on the login page picks one of these (see resolveLoginUser).
+ * The department screens still run on mock data and need an HR employee record for the signed-in user
+ * (approvals, "requested by"). Until the HR API exists, the real user is tied to the same mock employees
+ * as before: the Super Admin record for super_admin, the HR Manager record for everyone else.
+ * TODO: remove when employees come from the backend.
  */
-export const MOCK_SUPER_ADMIN: Session = {
-  userId: "SADMIN01",
-  role: "SUPER_ADMIN",
-  employeeId: "EMP-1001",
-  name: "Marcus Hale",
-  responsibility: "Super administrator",
-  department: "hr",
+export const MOCK_EMPLOYEE_ID: Record<Role, string> = {
+  super_admin: "EMP-1001",
+  admin: "EMP-1003",
+  Hr_manager: "EMP-1003",
+  Hr_executive: "EMP-1003",
 };
-
-export const MOCK_ADMIN: Session = {
-  userId: "ADMIN01",
-  role: "ADMIN",
-  employeeId: "EMP-1003",
-  name: "Daniel Okafor",
-  responsibility: "Administrator",
-  department: "hr",
-};
-
-export const MOCK_USERS: readonly Session[] = [MOCK_SUPER_ADMIN, MOCK_ADMIN];

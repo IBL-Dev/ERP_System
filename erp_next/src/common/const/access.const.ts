@@ -2,12 +2,15 @@ import type { Role } from "../type";
 import { ROUTES } from "./routes.const";
 
 export const ROLE_LABELS: Record<Role, string> = {
-  SUPER_ADMIN: "Super Admin",
-  ADMIN: "Admin",
+  super_admin: "Super Admin",
+  admin: "Admin",
+  Hr_manager: "HR Manager",
+  Hr_executive: "HR Executive",
 };
 
 /**
- * Route prefixes only SUPER_ADMIN may open. ADMIN may open everything else.
+ * Route prefixes only super_admin may open. Every other role may open everything else (the rule the
+ * app already had for Admin; no new permissions were invented for the HR roles).
  * A prefix covers the page itself and every page below it (so "/finance" covers all Finance pages).
  * To restrict another area later, add its route here; menus, the command bar and the route guard follow.
  */

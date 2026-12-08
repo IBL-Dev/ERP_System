@@ -1,15 +1,25 @@
-import { MOCK_ADMIN, MOCK_USERS } from "@/common/const";
-import type { Session } from "@/common/type";
+import { DEPARTMENT_IDS, MOCK_EMPLOYEE_ID, ROLES, ROLE_LABELS } from "@/common/const";
+import type { ApiUser, DepartmentId, Role, Session } from "@/common/type";
 
-export function findMockUserById(userId: string): Session | undefined {
-  return MOCK_USERS.find((user) => user.userId === userId);
+function isRole(value: string): value is Role {
+  return (ROLES as readonly string[]).includes(value);
 }
 
-/**
- * Picks the mock user for a login. Until the backend exists any non-empty password works,
- * and an unknown user name signs in as the Admin user (the lower-privilege role).
- * TODO: replace with the authenticated user returned by the backend.
- */
-export function resolveLoginUser(username: string): Session {
-  return findMockUserById(username.trim().toUpperCase()) ?? MOCK_ADMIN;
+/** Builds the UI session from the user object returned by the backend. Throws for an unknown role. */
+export function toSession(user: ApiUser): Session {
+  const role = user.role.name;
+  if (!isRole(role)) throw new Error(`Unknown role: ${role}`);
+
+  const departmentName = user.department?.name ?? "";
+  const department: DepartmentId | null =
+    DEPARTMENT_IDS.find((id) => id === departmentName.trim().toLowerCase()) ?? null;
+
+  return {
+    userId: user.email,
+    role,
+    employeeId: MOCK_EMPLOYEE_ID[role],
+    name: [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email,
+    responsibility: departmentName ? `${ROLE_LABELS[role]}, ${departmentName}` : ROLE_LABELS[role],
+    department,
+  };
 }
