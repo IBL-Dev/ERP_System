@@ -51,6 +51,10 @@ export const ROUTES = {
     customer: (id: string) => `/sales/customers/${id}`,
     billing: "/sales/billing",
   },
+  administration: {
+    admins: "/administration/admins",
+    roles: "/administration/roles",
+  },
   hr: {
     overview: "/hr",
     employees: "/hr/employees",

@@ -146,6 +146,17 @@ export const SUPPLIER_MENU: MenuNode = {
   ],
 };
 
+/** Super Admin only (see SUPER_ADMIN_ONLY_PREFIXES): backed by the /api/admins and /api/roles endpoints. */
+export const ADMINISTRATION_MENU: MenuNode = {
+  id: "administration",
+  label: "Administration",
+  description: "Admin accounts and roles. Super Admin only.",
+  children: [
+    { id: "adm-admins", label: "Admin accounts", code: "ADM01", href: ROUTES.administration.admins },
+    { id: "adm-roles", label: "Create role", code: "ADM02", href: ROUTES.administration.roles },
+  ],
+};
+
 /** Main menu. Every department is built. */
 export const MENU: MenuNode[] = [
   INVENTORY_MENU,
@@ -153,6 +164,7 @@ export const MENU: MenuNode[] = [
   HR_MENU,
   SUPPLIER_MENU,
   SALES_MENU,
+  ADMINISTRATION_MENU,
 ];
 
 /** Demo favorites. TODO: store per user once there is a backend. */
