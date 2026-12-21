@@ -1,4 +1,4 @@
-import { BREAK_MINUTES, DEMO_TODAY, EXECUTIVE_ID, HEAD_OF_HR_ID, HOLIDAYS, STANDARD_PAID_MINUTES } from "@/common/const";
+import { BREAK_MINUTES, HOLIDAYS, STANDARD_PAID_MINUTES } from "@/common/const";
 import type {
   AttendanceRecord,
   AttendanceStatus,
@@ -14,7 +14,7 @@ import type {
   Training,
   TrainingStatus,
 } from "@/common/type";
-import { countWorkingDays as countDays, toMinutes } from "@/lib/date";
+import { countWorkingDays as countDays, toMinutes, todayIso } from "@/lib/date";
 
 // ---------- names ----------
 export const fullName = (e: Pick<Employee, "firstName" | "lastName">) => `${e.firstName} ${e.lastName}`.trim();
@@ -22,14 +22,6 @@ export const fullName = (e: Pick<Employee, "firstName" | "lastName">) => `${e.fi
 export const departmentName = (departments: DepartmentRecord[], id: string) => departments.find((d) => d.id === id)?.name ?? id;
 
 export const positionName = (positions: JobPosition[], id: string) => positions.find((p) => p.id === id)?.name ?? "-";
-
-/**
- * The Head of HR approves leave, overtime and performance reviews. The Head of HR cannot approve
- * their own request, so the managing director does.
- */
-export function approverOf(employee: Pick<Employee, "id">): string {
-  return employee.id === HEAD_OF_HR_ID ? EXECUTIVE_ID : HEAD_OF_HR_ID;
-}
 
 // ---------- time and attendance ----------
 /** Paid minutes (break removed), or null while the person is still clocked in. */
@@ -68,7 +60,7 @@ export function leaveDays(employeeId: string, type: LeaveType, leave: LeaveReque
 
 // ---------- employees / salary ----------
 /** Basic monthly salary in force on `date` (history is newest first). */
-export function salaryAt(employee: Employee, date: string = DEMO_TODAY): number {
+export function salaryAt(employee: Employee, date: string = todayIso()): number {
   const record = employee.salaryHistory.find((s) => s.effective <= date) ?? employee.salaryHistory.at(-1);
   return record?.amount ?? 0;
 }
@@ -76,13 +68,13 @@ export function salaryAt(employee: Employee, date: string = DEMO_TODAY): number 
 // ---------- talent ----------
 export function goalStatus(goal: Goal): GoalStatus {
   if (goal.progress >= 100) return "done";
-  return goal.due < DEMO_TODAY ? "overdue" : "in-progress";
+  return goal.due < todayIso() ? "overdue" : "in-progress";
 }
 
 /** The stored status, except that an unfinished training past its end date shows as overdue. */
 export function trainingStatus(t: Training): TrainingStatus {
   if (t.status === "completed" || t.status === "cancelled") return t.status;
-  return t.endDate < DEMO_TODAY ? "overdue" : t.status;
+  return t.endDate < todayIso() ? "overdue" : t.status;
 }
 
 // ---------- reporting lines ----------

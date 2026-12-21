@@ -17,6 +17,7 @@ export function toSession(user: ApiUser): Session {
   return {
     userId: user.email,
     role,
+    apiUserId: user.id,
     employeeId: MOCK_EMPLOYEE_ID[role],
     name: [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email,
     responsibility: departmentName ? `${ROLE_LABELS[role]}, ${departmentName}` : ROLE_LABELS[role],

@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { DEMO_TODAY, PANEL_CLASS, TRAINING_STATUS_OPTIONS } from "@/common/const";
+import { PANEL_CLASS, TRAINING_STATUS_OPTIONS } from "@/common/const";
 import type { Training, TrainingStored } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/cn";
+import { todayIso } from "@/lib/date";
 import { useHr } from "../HrProvider";
 import { fullName } from "../utils";
 
@@ -28,12 +29,12 @@ export function TrainingEditor({ training, onDone }: Props) {
   const [name, setName] = useState(training?.name ?? "");
   const [description, setDescription] = useState(training?.description ?? "");
   const [trainer, setTrainer] = useState(training?.trainer ?? "");
-  const [startDate, setStartDate] = useState(training?.startDate ?? DEMO_TODAY);
-  const [endDate, setEndDate] = useState(training?.endDate ?? DEMO_TODAY);
+  const [startDate, setStartDate] = useState(training?.startDate ?? todayIso());
+  const [endDate, setEndDate] = useState(training?.endDate ?? todayIso());
   const [status, setStatus] = useState<TrainingStored>(training?.status ?? "scheduled");
   const [errors, setErrors] = useState<Errors>({});
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: Errors = {};
     if (!name.trim()) found.name = "Enter the training name.";
@@ -45,7 +46,7 @@ export function TrainingEditor({ training, onDone }: Props) {
     if (Object.keys(found).length) return;
 
     const input = { name, description, trainer, startDate, endDate, status };
-    const message = training ? updateTraining(training.id, input) : addTraining({ employeeId, ...input });
+    const message = training ? await updateTraining(training.id, input) : await addTraining({ employeeId, ...input });
     if (message) return setErrors({ form: message });
     onDone(training ? `Training ${training.id} updated.` : `Training "${name.trim()}" added.`);
   };

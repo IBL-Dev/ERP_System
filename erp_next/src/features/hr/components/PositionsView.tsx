@@ -28,11 +28,11 @@ function PositionForm({ onSaved, onCancel }: Props) {
 
   const departmentOptions = departments.map((d) => ({ value: d.id, label: d.name }));
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return setErrors({ name: "Enter the position name." });
     if (!departmentId) return setErrors({ department: "Choose a department." });
-    const message = addPosition({ name, departmentId, payGrade, description });
+    const message = await addPosition({ name, departmentId, payGrade, description });
     if (message) return setErrors({ name: message });
     onSaved(`Position ${name.trim()} created.`);
   };

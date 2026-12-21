@@ -50,7 +50,7 @@ function RunForm({ onSaved, onCancel }: { onSaved: (message: string) => void; on
   const [periodEnd, setPeriodEnd] = useState("");
   const [errors, setErrors] = useState<{ start?: string; end?: string }>({});
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     if (!periodStart) found.start = "Choose the pay period start.";
@@ -58,7 +58,7 @@ function RunForm({ onSaved, onCancel }: { onSaved: (message: string) => void; on
     else if (periodStart && periodEnd < periodStart) found.end = "The end must be on or after the start.";
     setErrors(found);
     if (Object.keys(found).length) return;
-    const message = addPayrollRun({ periodStart, periodEnd });
+    const message = await addPayrollRun({ periodStart, periodEnd });
     if (message) return setErrors({ end: message });
     onSaved(`Payroll run created for ${periodLabel({ periodStart, periodEnd })}.`);
   };
@@ -123,16 +123,19 @@ export function PayrollView() {
           {r.status === "draft" && (
             <Button
               size="sm"
-              onClick={() => {
-                setPayrollStatus(r.id, "finalized", runPayout(r, employees, leave, overtime));
-                setNotice(`Payroll run ${r.id} finalized. Its total payout is now fixed.`);
+              onClick={async () => {
+                const problem = await setPayrollStatus(r.id, "finalized", runPayout(r, employees, leave, overtime));
+                setNotice(problem ?? `Payroll run ${r.id} finalized. Its total payout is now fixed.`);
               }}
             >
               Finalize
             </Button>
           )}
           {r.status === "finalized" && (
-            <Button size="sm" onClick={() => { setPayrollStatus(r.id, "paid", null); setNotice(`Payroll run ${r.id} marked as paid.`); }}>
+            <Button size="sm" onClick={async () => {
+                const problem = await setPayrollStatus(r.id, "paid", null);
+                setNotice(problem ?? `Payroll run ${r.id} marked as paid.`);
+              }}>
               Mark paid
             </Button>
           )}

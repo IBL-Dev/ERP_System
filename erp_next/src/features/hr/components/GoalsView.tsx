@@ -38,13 +38,14 @@ export function GoalsView() {
     setPoint("");
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !due) return setError("Enter a goal and a due date.");
     setError(null);
     // A point typed but not yet added still counts.
     const all = point.trim() ? [...points, point.trim()] : points;
-    addGoal({ employeeId, title: title.trim(), due, tasks: all });
+    const problem = await addGoal({ employeeId, title: title.trim(), due, tasks: all });
+    if (problem) return setError(problem);
     setTitle("");
     setDue("");
     setPoints([]);

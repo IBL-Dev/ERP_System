@@ -223,3 +223,13 @@ export const ATTENDANCE_ENTRY_OPTIONS: readonly SelectOption[] = [
 export const CONTRACT_TYPE_OPTIONS: readonly SelectOption<Contract["type"]>[] = (
   Object.keys(CONTRACT_LABEL) as Contract["type"][]
 ).map((value) => ({ value, label: CONTRACT_LABEL[value] }));
+
+/** Texts for problems that come from the server rather than from a form check. */
+export const HR_MESSAGES = {
+  network: "The server could not be reached. Check your connection and try again.",
+  unauthenticated: "Your session has ended. Sign in again.",
+  forbidden: "You do not have permission to do this.",
+  tooManyRequests: "Too many requests. Wait a moment and try again.",
+  serverError: "Something went wrong on the server. Try again.",
+  notReady: "HR data is still loading.",
+} as const;

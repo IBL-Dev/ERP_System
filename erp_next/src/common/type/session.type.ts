@@ -11,7 +11,9 @@ export type Session = {
   /** The user's email: the login name shown in the top bar. */
   userId: string;
   role: Role;
-  /** Matches an employee record in the HR mock data until the HR API exists. */
+  /** The backend user id. The HR screens use it to know "me" (EMP-<id>) and to stop someone approving their own request. */
+  apiUserId: number;
+  /** Still the mock employee id: Finance and Supplier keep their own sample data keyed by it. */
   employeeId: string;
   name: string;
   responsibility: string;

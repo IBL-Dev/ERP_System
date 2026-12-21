@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { DEMO_TODAY, PANEL_CLASS, REVIEW_META, REVIEW_STAGES, SCORE_MAX, SCORE_MIN } from "@/common/const";
+import { PANEL_CLASS, REVIEW_META, REVIEW_STAGES, SCORE_MAX, SCORE_MIN } from "@/common/const";
 import type { Review } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -14,9 +14,9 @@ import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
-import { formatDate } from "@/lib/date";
+import { formatDate, todayIso } from "@/lib/date";
 import { useHr } from "../HrProvider";
-import { approverOf, fullName } from "../utils";
+import { fullName } from "../utils";
 import { CommentThread } from "./CommentThread";
 import { EmployeeIdLookup } from "./EmployeeIdLookup";
 import { EmployeeLink } from "./EmployeeLink";
@@ -33,14 +33,18 @@ function ReviewAction({ review }: { review: Review }) {
   const [error, setError] = useState<string | null>(null);
 
   if (review.stage === "self-review") {
-    return <Button size="sm" variant="secondary" onClick={() => advanceReview(review.id)}>Submit self-review</Button>;
+    return (
+      <div>
+        <Button size="sm" variant="secondary" onClick={async () => setError(await advanceReview(review.id))}>Submit self-review</Button>
+        {error ? <p role="alert" className="mt-1 text-xs text-danger">{error}</p> : null}
+      </div>
+    );
   }
   if (review.stage === "manager-review") {
-    const complete = () => {
+    const complete = async () => {
       const value = parseScore(score);
       if (value === null) return setError(`Enter a whole score from ${SCORE_MIN} to ${SCORE_MAX}.`);
-      setError(null);
-      advanceReview(review.id, value);
+      setError(await advanceReview(review.id, value));
     };
     return (
       <div>
@@ -109,20 +113,19 @@ function EmployeeLinkInline({ id }: { id: string }) {
 }
 
 function NewReviewForm({ onSaved, onCancel }: { onSaved: (message: string) => void; onCancel: () => void }) {
-  const { employeesById, addReview } = useHr();
+  const { employeesById, addReview, meId, meName, canApprove } = useHr();
   const [employeeId, setEmployeeId] = useState("");
   const [period, setPeriod] = useState("");
   const [score, setScore] = useState("");
   const [comment, setComment] = useState("");
-  const [reviewDate, setReviewDate] = useState(DEMO_TODAY);
+  const [reviewDate, setReviewDate] = useState(todayIso());
   const [approvedBy, setApprovedBy] = useState("");
   const [errors, setErrors] = useState<{ employee?: string; period?: string; score?: string; date?: string; approver?: string }>({});
 
   const subject = employeesById[employeeId.trim().toUpperCase()];
-  const approverId = subject ? approverOf(subject) : null;
-  const approverOptions = approverId && employeesById[approverId] ? [{ value: approverId, label: fullName(employeesById[approverId]) }] : [];
+  const approverOptions = canApprove && subject && subject.id !== meId ? [{ value: meId, label: meName }] : [];
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     if (!employeeId.trim()) found.employee = "Enter the employee ID.";
@@ -131,12 +134,12 @@ function NewReviewForm({ onSaved, onCancel }: { onSaved: (message: string) => vo
     const value = parseScore(score);
     if (value === null) found.score = `Enter a whole score from ${SCORE_MIN} to ${SCORE_MAX}.`;
     if (!reviewDate) found.date = "Choose the review date.";
-    else if (reviewDate > DEMO_TODAY) found.date = "The review date cannot be in the future.";
+    else if (reviewDate > todayIso()) found.date = "The review date cannot be in the future.";
     if (!approvedBy) found.approver = "Choose who approved this review.";
     setErrors(found);
     if (Object.keys(found).length || !subject || value === null) return;
 
-    const message = addReview({ employeeId: subject.id, period, score: value, comment, reviewDate, approvedBy });
+    const message = await addReview({ employeeId: subject.id, period, score: value, comment, reviewDate, approvedBy });
     if (message) return setErrors({ employee: message });
     onSaved(`Review saved for ${fullName(subject)}.`);
   };
@@ -153,7 +156,7 @@ function NewReviewForm({ onSaved, onCancel }: { onSaved: (message: string) => vo
           <Input id="rv-score" type="number" min={SCORE_MIN} max={SCORE_MAX} step={1} value={score} onChange={(e) => setScore(e.target.value)} invalid={Boolean(errors.score)} className="tabular-nums" />
         </Field>
         <Field label="Review date" htmlFor="rv-date" error={errors.date}>
-          <Input id="rv-date" type="date" max={DEMO_TODAY} value={reviewDate} onChange={(e) => setReviewDate(e.target.value)} invalid={Boolean(errors.date)} />
+          <Input id="rv-date" type="date" max={todayIso()} value={reviewDate} onChange={(e) => setReviewDate(e.target.value)} invalid={Boolean(errors.date)} />
         </Field>
         <Field label="Approved by" htmlFor="rv-approver" error={errors.approver}>
           <Select id="rv-approver" value={approvedBy} options={[{ value: "", label: "Choose approver" }, ...approverOptions]} onChange={setApprovedBy} />

@@ -70,3 +70,9 @@ export function addMonths(period: string, months: number): string {
 export function endOfMonth(period: string): string {
   return addDays(`${addMonths(period, 1)}-01`, -1);
 }
+
+/** Today's date as YYYY-MM-DD, in the browser's local time. The HR screens use the real date. */
+export function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}

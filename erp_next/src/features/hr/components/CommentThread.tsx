@@ -10,7 +10,8 @@ type Props = {
   /** Used to name the field for screen readers, e.g. "goal G-001". */
   label: string;
   comments: HrComment[];
-  onAdd: (text: string) => void;
+  /** Resolves to an error message, or null when the comment was saved. */
+  onAdd: (text: string) => Promise<string | null> | void;
   placeholder?: string;
 };
 
@@ -18,12 +19,13 @@ type Props = {
 export function CommentThread({ label, comments, onAdd, placeholder = "Write a comment" }: Props) {
   const [text, setText] = useState("");
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const value = text.trim();
     if (!value) return;
-    onAdd(value);
-    setText("");
+    // Keep what was typed when the server refused the comment (the HR banner shows why).
+    const problem = await onAdd(value);
+    if (!problem) setText("");
   };
 
   return (

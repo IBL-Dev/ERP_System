@@ -25,7 +25,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/date";
 import { useHr } from "../HrProvider";
-import { approverOf, countWorkingDays, departmentName, fullName, leaveDays } from "../utils";
+import { countWorkingDays, departmentName, fullName, leaveDays } from "../utils";
 import { EmployeeIdLookup } from "./EmployeeIdLookup";
 import { EmployeeLink } from "./EmployeeLink";
 
@@ -35,29 +35,31 @@ const holidayColumns: Column<Holiday>[] = [
 ];
 
 function DecisionCell({ request }: { request: LeaveRequest }) {
-  const { employeesById, meId, decideLeave } = useHr();
-  const requester = employeesById[request.employeeId];
-  const approverId = requester ? approverOf(requester) : null;
+  const { employeesById, meId, canApprove, decideLeave } = useHr();
+  const [error, setError] = useState<string | null>(null);
 
   if (request.status !== "pending") {
     const by = request.decidedBy && employeesById[request.decidedBy] ? fullName(employeesById[request.decidedBy]) : null;
     return <span className="text-sm text-ink-muted">{by ? `Decided by ${by}` : "-"}</span>;
   }
 
-  // Approval control: only the Head of HR sees the buttons (the managing director for the Head of HR's own request).
-  if (approverId === meId && request.employeeId !== meId) {
+  // Approval control: HR staff see the buttons, never on their own request (the server enforces this too).
+  if (canApprove && request.employeeId !== meId) {
     return (
-      <div className="flex gap-2">
-        <Button size="sm" onClick={() => decideLeave(request.id, "approved")}>Approve</Button>
-        <Button size="sm" variant="secondary" onClick={() => decideLeave(request.id, "rejected")}>Reject</Button>
+      <div>
+        <div className="flex gap-2">
+          <Button size="sm" onClick={async () => setError(await decideLeave(request.id, "approved"))}>Approve</Button>
+          <Button size="sm" variant="secondary" onClick={async () => setError(await decideLeave(request.id, "rejected"))}>Reject</Button>
+        </div>
+        {error ? <p role="alert" className="mt-1 text-xs text-danger">{error}</p> : null}
       </div>
     );
   }
-  return <span className="text-sm text-ink-muted">Awaiting {approverId && employeesById[approverId] ? fullName(employeesById[approverId]) : "approver"}</span>;
+  return <span className="text-sm text-ink-muted">Awaiting approval</span>;
 }
 
 export function LeaveView() {
-  const { leave, employeesById, departments, meId, requestLeave } = useHr();
+  const { leave, employeesById, departments, meId, meName, canApprove, requestLeave } = useHr();
 
   const [filter, setFilter] = useState<LeaveFilter>("all");
   const [employeeId, setEmployeeId] = useState("");
@@ -73,16 +75,15 @@ export function LeaveView() {
   // The employee whose ID was typed: the balance tiles and the approver follow this person.
   const subject = employeesById[employeeId.trim().toUpperCase()];
   const subjectId = subject?.id ?? "";
-  const approverId = subject ? approverOf(subject) : null;
-  const approverOptions = approverId && employeesById[approverId] ? [{ value: approverId, label: fullName(employeesById[approverId]) }] : [];
+  // The person who records a decision is the person signed in.
+  const approverOptions = canApprove && subject && subject.id !== meId ? [{ value: meId, label: meName }] : [];
 
   const annualLeft = (ENTITLEMENT.annual ?? 0) - leaveDays(subjectId, "annual", leave, "approved");
   const pendingAnnual = leaveDays(subjectId, "annual", leave, "pending");
   const sickLeft = (ENTITLEMENT.sick ?? 0) - leaveDays(subjectId, "sick", leave, "approved");
 
   const needsMe = (l: LeaveRequest) => {
-    const requester = employeesById[l.employeeId];
-    return l.status === "pending" && requester !== undefined && approverOf(requester) === meId && l.employeeId !== meId;
+    return l.status === "pending" && canApprove && l.employeeId !== meId;
   };
   const needsMeCount = leave.filter(needsMe).length;
 
@@ -100,14 +101,14 @@ export function LeaveView() {
   else if (subject && type === "annual" && days > annualLeft) rangeError = `Only ${annualLeft} annual leave days are left.`;
   const canSubmit = Boolean(subject && from && to) && !rangeError;
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!employeeId.trim()) return setFormError("Enter the employee ID.");
     if (!subject) return setFormError("Enter a valid employee ID.");
     if (!from || !to) return setFormError("Choose the first and last day of leave.");
     if (rangeError) return setFormError(rangeError);
     if (status !== "pending" && !approvedBy) return setFormError("Choose who approved this request.");
-    const message = requestLeave({ employeeId: subject.id, type, from, to, reason, status, approvedBy: status === "pending" ? null : approvedBy });
+    const message = await requestLeave({ employeeId: subject.id, type, from, to, reason, status, approvedBy: status === "pending" ? null : approvedBy });
     if (message) return setFormError(message);
     setFormError(null);
     setNotice(

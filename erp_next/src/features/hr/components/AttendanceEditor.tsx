@@ -1,14 +1,14 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ATTENDANCE_ENTRY_OPTIONS, DEMO_TODAY, EXECUTIVE_ID, PANEL_CLASS } from "@/common/const";
+import { ATTENDANCE_ENTRY_OPTIONS, PANEL_CLASS } from "@/common/const";
 import type { AttendanceRecord } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/cn";
-import { formatHours } from "@/lib/date";
+import { formatHours, todayIso } from "@/lib/date";
 import { useHr } from "../HrProvider";
 import { fullName, overtimeMinutes, workedMinutes } from "../utils";
 
@@ -24,8 +24,8 @@ export function AttendanceEditor({ record, onSaved, onCancel }: Props) {
   const { employees, employeesById, attendance, shifts, saveAttendance } = useHr();
   const editing = Boolean(record);
 
-  const [employeeId, setEmployeeId] = useState(record?.employeeId ?? employees.find((e) => e.id !== EXECUTIVE_ID)?.id ?? "");
-  const [date, setDate] = useState(record?.date ?? DEMO_TODAY);
+  const [employeeId, setEmployeeId] = useState(record?.employeeId ?? employees[0]?.id ?? "");
+  const [date, setDate] = useState(record?.date ?? todayIso());
   const [shift, setShift] = useState(record?.shift ?? shifts[0]?.id ?? "");
   const [status, setStatus] = useState(record?.absent ? "absent" : "present");
   const [clockIn, setClockIn] = useState(record?.clockIn ?? "");
@@ -42,16 +42,16 @@ export function AttendanceEditor({ record, onSaved, onCancel }: Props) {
   const worked = absent ? null : workedMinutes(preview);
   const calculatedOvertime = absent ? 0 : overtimeMinutes(preview);
 
-  const options = employees.filter((e) => e.id !== EXECUTIVE_ID).map((e) => ({ value: e.id, label: fullName(e) }));
+  const options = employees.map((e) => ({ value: e.id, label: fullName(e) }));
   const shiftOptions = shifts.map((x) => ({ value: x.id, label: `${x.name} (${x.start}-${x.end})` }));
   const employeeName = employeesById[employeeId] ? fullName(employeesById[employeeId]) : employeeId;
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const hours = overtime.trim() === "" ? null : Number(overtime);
     if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > 12)) return setError("Overtime must be between 0 and 12 hours.");
     if (!date) return setError("Choose a date.");
-    const message = saveAttendance({
+    const message = await saveAttendance({
       employeeId,
       date,
       shift,

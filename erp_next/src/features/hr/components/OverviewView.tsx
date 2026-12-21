@@ -2,28 +2,27 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { DEMO_TODAY, HOLIDAYS, LEAVE_LABEL, ROUTES } from "@/common/const";
+import { HOLIDAYS, LEAVE_LABEL, ROUTES } from "@/common/const";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
-import { formatDate } from "@/lib/date";
+import { formatDate, todayIso } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useHr } from "../HrProvider";
 import { runPayout } from "../payroll";
-import { approverOf, attendanceStatus, fullName, trainingStatus } from "../utils";
+import { attendanceStatus, fullName, trainingStatus } from "../utils";
 
 export function OverviewView() {
-  const { employees, employeesById, attendance, shifts, leave, overtime, training, payrollRuns, meId } = useHr();
+  const { employees, employeesById, attendance, shifts, leave, overtime, training, payrollRuns, meId, canApprove } = useHr();
 
-  const today = attendance.filter((r) => r.date === DEMO_TODAY);
+  const today = attendance.filter((r) => r.date === todayIso());
   const clockedIn = today.filter((r) => r.clockIn).length;
   const lateToday = today.filter((r) => attendanceStatus(r, shifts) === "late").length;
   const overdueTraining = training.filter((t) => trainingStatus(t) === "overdue").length;
 
   const awaitingMe = leave.filter((l) => {
-    const requester = employeesById[l.employeeId];
-    return l.status === "pending" && requester && approverOf(requester) === meId && l.employeeId !== meId;
+    return l.status === "pending" && canApprove && l.employeeId !== meId;
   });
 
   // The latest payroll run (runs are listed newest first).
@@ -33,7 +32,7 @@ export function OverviewView() {
     [latestRun, employees, leave, overtime],
   );
 
-  const upcomingHolidays = HOLIDAYS.filter((h) => h.date >= DEMO_TODAY).slice(0, 3);
+  const upcomingHolidays = HOLIDAYS.filter((h) => h.date >= todayIso()).slice(0, 3);
 
   return (
     <>

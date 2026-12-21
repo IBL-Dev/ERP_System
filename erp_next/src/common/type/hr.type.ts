@@ -216,6 +216,10 @@ export type TrainingFilter = TrainingStatus | "all";
 
 // ---- provider API ----
 export type NewEmployee = {
+  /** System access role (see GET /api/roles). */
+  roleId: number;
+  /** Temporary password for the new account (8 to 72 characters). */
+  password: string;
   firstName: string;
   lastName: string;
   positionId: string;
@@ -284,69 +288,64 @@ export type NewReview = {
 
 export type NewPayrollRun = { periodStart: string; periodEnd: string };
 
-export type HrAction =
-  | { type: "addEmployee"; employee: Employee }
-  | { type: "updateEmployee"; id: string; patch: EmployeePatch }
-  | { type: "saveAttendance"; record: AttendanceRecord }
-  | { type: "recordSalaryChange"; employeeId: string; effective: string; amount: number; reason: string }
-  | { type: "addDepartment"; department: DepartmentRecord }
-  | { type: "addPosition"; position: JobPosition }
-  | { type: "addShift"; shift: ShiftRecord }
-  | { type: "saveOvertime"; record: OvertimeRecord }
-  | { type: "addReview"; review: Review }
-  | { type: "requestLeave"; request: LeaveRequest }
-  | { type: "decideLeave"; id: string; decision: "approved" | "rejected"; byId: string }
-  | { type: "addGoal"; goal: Goal }
-  | { type: "setGoalProgress"; id: string; progress: number }
-  | { type: "toggleGoalTask"; goalId: string; taskId: string }
-  | { type: "addGoalTask"; goalId: string; task: GoalTask }
-  | { type: "removeGoalTask"; goalId: string; taskId: string }
-  | { type: "addGoalComment"; goalId: string; comment: HrComment }
-  | { type: "addReviewComment"; reviewId: string; comment: HrComment }
-  | { type: "addTraining"; training: Training }
-  | { type: "updateTraining"; id: string; patch: TrainingPatch }
-  | { type: "advanceReview"; id: string; score?: number; reviewDate?: string; approvedBy?: string }
-  | { type: "completeTraining"; id: string; date: string }
-  | { type: "addPayrollRun"; run: PayrollRun }
-  | { type: "setPayrollStatus"; id: string; status: PayrollStatus; totalPayout: number | null };
+/** A system role an employee can be given. */
+export type HrRoleOption = { id: number; name: string };
+
+export type HrLoadStatus = "loading" | "ready" | "error";
+
+/** Every action talks to the backend. It resolves to an error message, or null when the change was saved. */
+export type HrResult = Promise<string | null>;
 
 export type HrContextValue = HrState & {
   employeesById: Record<string, Employee>;
-  /** The signed-in user's employee record id. */
+  /** The signed-in user's employee ID (EMP-<user id>). Admin accounts are not employees, but still have one. */
   meId: string;
-  addEmployee: (input: NewEmployee) => string;
-  /** Returns an error message, or null when the change was saved. */
-  updateEmployee: (id: string, patch: EmployeePatch) => string | null;
-  /** Adds or corrects one employee's record for one day. Returns an error message, or null. */
-  saveAttendance: (input: AttendanceInput) => string | null;
-  recordSalaryChange: (employeeId: string, amount: number, effective: string, reason: string) => void;
-  /** Each returns an error message, or null when saved. */
-  addDepartment: (input: NewDepartment) => string | null;
-  addPosition: (input: NewPosition) => string | null;
-  addShift: (input: NewShift) => string | null;
-  saveOvertime: (input: NewOvertime) => string | null;
-  addReview: (input: NewReview) => string | null;
+  meName: string;
+  /** True for the roles the backend lets approve leave and overtime (everyone but the requester). */
+  canApprove: boolean;
+  /** Today, as YYYY-MM-DD. */
+  today: string;
+  /** System roles for the Add employee form. */
+  roles: HrRoleOption[];
+  status: HrLoadStatus;
+  /** Why loading failed, when status is "error". */
+  loadError: string | null;
+  reload: () => Promise<void>;
+  /** The last problem from an action that has no form of its own (ticking a goal point, marking training complete). */
+  actionError: string | null;
+  clearActionError: () => void;
+  /** Resolves to the new employee's ID, or an error message. */
+  addEmployee: (input: NewEmployee) => Promise<{ id: string } | { error: string }>;
+  updateEmployee: (id: string, patch: EmployeePatch) => HrResult;
+  /** Adds or corrects one employee's record for one day. */
+  saveAttendance: (input: AttendanceInput) => HrResult;
+  recordSalaryChange: (employeeId: string, amount: number, effective: string, reason: string) => HrResult;
+  addDepartment: (input: NewDepartment) => HrResult;
+  addPosition: (input: NewPosition) => HrResult;
+  addShift: (input: NewShift) => HrResult;
+  saveOvertime: (input: NewOvertime) => HrResult;
+  addReview: (input: NewReview) => HrResult;
   /** Records the signed-in approver's decision on a pending overtime record. */
-  decideOvertime: (id: string, decision: "approved" | "rejected") => void;
-  /** Next generated IDs, shown read-only on the forms. */
+  decideOvertime: (id: string, decision: "approved" | "rejected") => HrResult;
+  /** Next generated IDs, shown read-only on the forms (the server assigns the real one). */
   nextEmployeeId: string;
   nextDepartmentId: string;
   nextShiftId: string;
-  requestLeave: (input: NewLeave) => string | null;
-  decideLeave: (id: string, decision: "approved" | "rejected") => void;
-  addGoal: (input: NewGoal) => void;
+  requestLeave: (input: NewLeave) => HrResult;
+  decideLeave: (id: string, decision: "approved" | "rejected") => HrResult;
+  addGoal: (input: NewGoal) => HrResult;
   /** Only used for goals without a to-do list. */
-  setGoalProgress: (id: string, progress: number) => void;
-  toggleGoalTask: (goalId: string, taskId: string) => void;
-  addGoalTask: (goalId: string, text: string) => void;
-  removeGoalTask: (goalId: string, taskId: string) => void;
-  addGoalComment: (goalId: string, text: string) => void;
-  advanceReview: (id: string, score?: number) => void;
-  addReviewComment: (reviewId: string, text: string) => void;
-  completeTraining: (id: string) => void;
-  addTraining: (input: NewTraining) => string | null;
-  updateTraining: (id: string, patch: TrainingPatch) => string | null;
-  addPayrollRun: (input: NewPayrollRun) => string | null;
+  setGoalProgress: (id: string, progress: number) => HrResult;
+  toggleGoalTask: (goalId: string, taskId: string) => HrResult;
+  addGoalTask: (goalId: string, text: string) => HrResult;
+  removeGoalTask: (goalId: string, taskId: string) => HrResult;
+  addGoalComment: (goalId: string, text: string) => HrResult;
+  advanceReview: (id: string, score?: number) => HrResult;
+  addReviewComment: (reviewId: string, text: string) => HrResult;
+  completeTraining: (id: string) => HrResult;
+  addTraining: (input: NewTraining) => HrResult;
+  updateTraining: (id: string, patch: TrainingPatch) => HrResult;
+  addPayrollRun: (input: NewPayrollRun) => HrResult;
   /** Finalizing fixes the total payout; marking paid follows finalizing. */
-  setPayrollStatus: (id: string, status: PayrollStatus, totalPayout: number | null) => void;
+  setPayrollStatus: (id: string, status: PayrollStatus, totalPayout: number | null) => HrResult;
 };

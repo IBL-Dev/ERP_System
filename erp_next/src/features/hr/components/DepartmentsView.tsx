@@ -29,7 +29,7 @@ function DepartmentForm({ onSaved, onCancel }: Props) {
 
   const managerOptions = employees.filter((e) => e.status !== "terminated").map((e) => ({ value: e.id, label: `${fullName(e)} (${e.id})` }));
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     if (!name.trim()) found.name = "Enter the department name.";
@@ -39,7 +39,7 @@ function DepartmentForm({ onSaved, onCancel }: Props) {
     if (Object.keys(found).length) return setErrors(found);
 
     // The provider also checks for duplicate names and codes.
-    const message = addDepartment({ name, code, managerId, description });
+    const message = await addDepartment({ name, code, managerId, description });
     if (message) {
       setErrors(message.includes("code") ? { code: message } : message.includes("manager") ? { manager: message } : { name: message });
       return;

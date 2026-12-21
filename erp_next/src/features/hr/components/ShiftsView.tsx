@@ -22,7 +22,7 @@ function ShiftForm({ onSaved, onCancel }: Props) {
   const [grace, setGrace] = useState("10");
   const [errors, setErrors] = useState<{ name?: string; start?: string; end?: string; grace?: string }>({});
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     if (!name.trim()) found.name = "Enter the shift name.";
@@ -32,7 +32,7 @@ function ShiftForm({ onSaved, onCancel }: Props) {
     if (grace.trim() === "" || !Number.isInteger(minutes) || minutes < 0 || minutes > 120) found.grace = "Enter whole minutes from 0 to 120.";
     if (Object.keys(found).length) return setErrors(found);
 
-    const message = addShift({ name, start, end, graceMinutes: minutes });
+    const message = await addShift({ name, start, end, graceMinutes: minutes });
     if (message) {
       setErrors(message.includes("grace") ? { grace: message } : message.includes("time") ? { end: message } : { name: message });
       return;

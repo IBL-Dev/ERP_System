@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { DEMO_TODAY } from "@/common/const";
+
 import type { Column, Employee, Payslip, SelectOption } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -10,7 +10,7 @@ import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
-import { formatDate } from "@/lib/date";
+import { formatDate, todayIso } from "@/lib/date";
 import { downloadFile, PDF_MIME, ZIP_MIME } from "@/lib/files/download";
 import { printPdf } from "@/lib/files/pdf";
 import { createZip } from "@/lib/files/zip";
@@ -48,7 +48,7 @@ export function PayslipsView() {
       position: positionName(positions, employee.positionId),
       periodStart: run!.periodStart,
       periodEnd: run!.periodEnd,
-      generatedOn: DEMO_TODAY,
+      generatedOn: todayIso(),
     });
 
   const downloadOne = (row: Row) => {

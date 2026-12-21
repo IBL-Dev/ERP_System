@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ATTENDANCE_META, ATTENDANCE_STATUS_FILTERS, DEMO_TODAY, EXECUTIVE_ID } from "@/common/const";
+import { ATTENDANCE_META, ATTENDANCE_STATUS_FILTERS } from "@/common/const";
 import type { AttendanceRecord, AttendanceStatus, Column } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -13,7 +13,7 @@ import { Select } from "@/components/ui/Select";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatDate, formatHours } from "@/lib/date";
+import { formatDate, formatHours, todayIso } from "@/lib/date";
 import { downloadFile, XLSX_MIME } from "@/lib/files/download";
 import { buildXlsx } from "@/lib/files/xlsx";
 import { useHr } from "../HrProvider";
@@ -57,12 +57,12 @@ export function AttendanceView() {
     [attendance, who, status, shift, from, to, shifts, employeesById],
   );
 
-  const onShift = employees.filter((e) => e.id !== EXECUTIVE_ID);
+  const onShift = employees;
   const whoOptions = [{ value: "all", label: "All employees" }, ...onShift.map((e) => ({ value: e.id, label: fullName(e) }))];
   const shiftOptions = [{ value: "all", label: "All shifts" }, ...shifts.map((x) => ({ value: x.id, label: x.name }))];
   const filtered = who !== "all" || status !== "all" || shift !== "all" || Boolean(from) || Boolean(to);
 
-  const today = attendance.filter((r) => r.date === DEMO_TODAY);
+  const today = attendance.filter((r) => r.date === todayIso());
   const overtimeTotal = attendance.reduce((total, r) => total + overtimeMinutes(r), 0);
   const absences = attendance.filter((r) => r.absent).length;
 
@@ -99,7 +99,7 @@ export function AttendanceView() {
       ["Employee ID", "Employee", "Date", "Shift", "Time In", "Time Out", "Paid hours", "Overtime hours", "Status", "Note"],
       data,
     );
-    downloadFile(`attendance-${DEMO_TODAY}.xlsx`, bytes, XLSX_MIME);
+    downloadFile(`attendance-${todayIso()}.xlsx`, bytes, XLSX_MIME);
     setNotice(`Exported ${data.length} attendance record${data.length === 1 ? "" : "s"} to Excel.`);
   };
 

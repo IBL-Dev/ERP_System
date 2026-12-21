@@ -2,15 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import {
-  CONTRACT_LABEL,
-  CONTRACT_TYPE_OPTIONS,
-  DEMO_TODAY,
-  EMPLOYEE_STATUS_META,
-  EMPLOYEE_STATUS_OPTIONS,
-  PANEL_CLASS,
-  ROUTES,
-} from "@/common/const";
+import { CONTRACT_LABEL, CONTRACT_TYPE_OPTIONS, EMPLOYEE_STATUS_META, EMPLOYEE_STATUS_OPTIONS, PANEL_CLASS, ROUTES } from "@/common/const";
 import type { Column, Contract, Employee, EmployeeStatus, SalaryRecord } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -23,7 +15,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Select } from "@/components/ui/Select";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
-import { formatDate } from "@/lib/date";
+import { formatDate, todayIso } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useHr } from "../HrProvider";
 import { departmentName, fullName, positionName, possibleManagers, salaryAt } from "../utils";
@@ -53,11 +45,11 @@ function PersonalForm({ employee, onDone }: { employee: Employee; onDone: (messa
   const [error, setError] = useState<string | null>(null);
   const text = (key: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV((p) => ({ ...p, [key]: e.target.value }));
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!v.firstName.trim()) return setError("Enter the first name.");
     if (!v.lastName.trim()) return setError("Enter the last name.");
-    const message = updateEmployee(employee.id, {
+    const message = await updateEmployee(employee.id, {
       firstName: v.firstName.trim(),
       lastName: v.lastName.trim(),
       email: dashIfBlank(v.email),
@@ -80,7 +72,7 @@ function PersonalForm({ employee, onDone }: { employee: Employee; onDone: (messa
         <Input id="pd-last" value={v.lastName} onChange={text("lastName")} />
       </Field>
       <Field label="Email" htmlFor="pd-email">
-        <Input id="pd-email" type="email" value={v.email} onChange={text("email")} />
+        <Input id="pd-email" type="email" value={v.email} readOnly className="bg-hover" />
       </Field>
       <Field label="Phone" htmlFor="pd-phone">
         <Input id="pd-phone" value={v.phone} onChange={text("phone")} />
@@ -123,11 +115,11 @@ function JobForm({ employee, onDone }: { employee: Employee; onDone: (message: s
   const departmentOptions = departments.map((d) => ({ value: d.id, label: d.name }));
   const positionOptions = positions.filter((p) => p.departmentId === v.department).map((p) => ({ value: p.id, label: p.name }));
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!v.positionId || !positionOptions.some((p) => p.value === v.positionId)) return setError("Choose a position for this department.");
     if (!v.contractStart) return setError("Choose the contract start date.");
-    const message = updateEmployee(employee.id, {
+    const message = await updateEmployee(employee.id, {
       positionId: v.positionId,
       department: v.department,
       status: v.status,
@@ -190,7 +182,7 @@ export function EmployeeDetailView({ id }: { id: string }) {
   const [editing, setEditing] = useState<"personal" | "job" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
-  const [effective, setEffective] = useState(DEMO_TODAY);
+  const [effective, setEffective] = useState(todayIso());
   const [reason, setReason] = useState("Annual review");
   const [error, setError] = useState<string | null>(null);
 
@@ -214,13 +206,14 @@ export function EmployeeDetailView({ id }: { id: string }) {
     setNotice(message || null);
   };
 
-  const submitSalary = (e: FormEvent) => {
+  const submitSalary = async (e: FormEvent) => {
     e.preventDefault();
     const value = Number(amount);
     if (!amount || !Number.isFinite(value) || value <= 0) return setError("Enter a monthly salary above 0.");
     if (!effective) return setError("Choose the date the change takes effect.");
     setError(null);
-    recordSalaryChange(employee.id, value, effective, reason.trim() || "Salary change");
+    const message = await recordSalaryChange(employee.id, value, effective, reason.trim() || "Salary change");
+    if (message) return setError(message);
     setAmount("");
     setNotice("Salary change recorded.");
   };

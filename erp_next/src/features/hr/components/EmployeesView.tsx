@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
-import { CONTRACT_LABEL, DEMO_TODAY, EMPLOYEE_STATUS_META, EMPLOYEE_STATUS_OPTIONS, EXECUTIVE_ID, PANEL_CLASS, ROUTES } from "@/common/const";
+import { CONTRACT_LABEL, EMPLOYEE_STATUS_META, EMPLOYEE_STATUS_OPTIONS, PANEL_CLASS, ROUTES } from "@/common/const";
 import type { Column, Employee, EmployeeStatus, SelectOption } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -16,6 +16,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
+import { useSession } from "@/features/session/SessionProvider";
 import { useHr } from "../HrProvider";
 import { departmentName, fullName, positionName, salaryAt } from "../utils";
 import { EmployeeLink } from "./EmployeeLink";
@@ -32,6 +33,8 @@ type FormValues = {
   emergencyContact: string;
   managerId: string;
   salary: string;
+  roleId: string;
+  password: string;
 };
 
 type Errors = Partial<Record<keyof FormValues, string>>;
@@ -41,11 +44,15 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const isPhone = (value: string) => /^\+?[\d\s\-()]+$/.test(value) && value.replace(/\D/g, "").length >= 7 && value.replace(/\D/g, "").length <= 15;
 
 function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
-  const { employees, departments, positions, nextEmployeeId, addEmployee } = useHr();
+  const { employees, departments, positions, nextEmployeeId, addEmployee, roles, today } = useHr();
+  const { role } = useSession();
+  const needsSalary = role !== "admin";
   const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const firstDepartment = departments[0]?.id ?? "";
-  const defaultManager = (department: string) => departments.find((d) => d.id === department)?.managerId ?? EXECUTIVE_ID;
+  const defaultManager = (department: string) => departments.find((d) => d.id === department)?.managerId ?? "";
   const firstPosition = (department: string) => positions.find((p) => p.departmentId === department)?.id ?? "";
 
   const [v, setV] = useState<FormValues>({
@@ -55,11 +62,13 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
     lastName: "",
     email: "",
     phone: "",
-    hireDate: DEMO_TODAY,
+    hireDate: today,
     status: "active",
     emergencyContact: "",
     managerId: defaultManager(firstDepartment),
     salary: "",
+    roleId: "",
+    password: "",
   });
   // Once someone picks a manager by hand, changing the department no longer overrides it.
   const [managerPicked, setManagerPicked] = useState(false);
@@ -70,9 +79,10 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
 
   const departmentOptions = departments.map((d) => ({ value: d.id, label: d.name }));
   const positionOptions: SelectOption[] = positions.filter((p) => p.departmentId === v.department).map((p) => ({ value: p.id, label: p.name }));
-  const managerOptions = employees.map((e) => ({ value: e.id, label: `${fullName(e)} – ${positionName(positions, e.positionId)}` }));
+  const roleOptions: SelectOption[] = [{ value: "", label: "Choose a role" }, ...roles.map((r) => ({ value: String(r.id), label: r.name }))];
+  const managerOptions = [{ value: "", label: "No manager" }, ...employees.map((e) => ({ value: e.id, label: `${fullName(e)} – ${positionName(positions, e.positionId)}` }))];
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: Errors = {};
     if (!v.department) found.department = "Choose a department.";
@@ -85,12 +95,18 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
     else if (employees.some((x) => x.email.toLowerCase() === email.toLowerCase())) found.email = "Another employee already uses this email.";
     if (v.phone.trim() && !isPhone(v.phone.trim())) found.phone = "Enter a valid phone number (7 to 15 digits).";
     if (!v.hireDate) found.hireDate = "Choose a hire date.";
+    if (!v.roleId) found.roleId = "Choose the system role.";
+    if (v.password.length < 8 || v.password.length > 72) found.password = "Use 8 to 72 characters.";
     const salary = Number(v.salary);
-    if (!v.salary || !Number.isFinite(salary) || salary <= 0) found.salary = "Enter a monthly salary above 0.";
+    if (needsSalary && (!v.salary || !Number.isFinite(salary) || salary <= 0)) found.salary = "Enter a monthly salary above 0.";
     setErrors(found);
     if (Object.keys(found).length) return;
 
-    const id = addEmployee({
+    setSaving(true);
+    setServerError(null);
+    const result = await addEmployee({
+      roleId: Number(v.roleId),
+      password: v.password,
       firstName: v.firstName.trim(),
       lastName: v.lastName.trim(),
       positionId: v.positionId,
@@ -98,19 +114,21 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
       status: v.status,
       managerId: v.managerId,
       hireDate: v.hireDate,
-      salary,
+      salary: needsSalary ? salary : 0,
       email,
-      phone: v.phone.trim() || "-",
-      emergencyContact: v.emergencyContact.trim() || "-",
+      phone: v.phone.trim(),
+      emergencyContact: v.emergencyContact.trim(),
     });
-    router.push(ROUTES.hr.employee(id));
+    setSaving(false);
+    if ("error" in result) return setServerError(result.error);
+    router.push(ROUTES.hr.employee(result.id));
   };
 
   return (
     <form onSubmit={submit} noValidate className={cn(PANEL_CLASS, "mb-6")}>
       <h2 className="font-semibold">New employee</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <Field label="Employee ID" htmlFor="new-id" hint="Generated automatically.">
+        <Field label="Employee ID" htmlFor="new-id" hint="Assigned by the server when you save.">
           <Input id="new-id" value={nextEmployeeId} readOnly className="bg-hover" />
         </Field>
         <Field label="Department" htmlFor="new-dept" error={errors.department}>
@@ -168,12 +186,27 @@ function AddEmployeeForm({ onCancel }: { onCancel: () => void }) {
             }}
           />
         </Field>
-        <Field label="Monthly basic salary" htmlFor="new-salary" error={errors.salary}>
-          <Input id="new-salary" type="number" min={0} step={50} value={v.salary} onChange={onText("salary")} invalid={Boolean(errors.salary)} className="tabular-nums" />
+        {needsSalary ? (
+          <Field label="Monthly basic salary" htmlFor="new-salary" error={errors.salary}>
+            <Input id="new-salary" type="number" min={0} step={50} value={v.salary} onChange={onText("salary")} invalid={Boolean(errors.salary)} className="tabular-nums" />
+          </Field>
+        ) : null}
+        <Field label="System role" htmlFor="new-role" error={errors.roleId} hint="What this person can open after signing in.">
+          <Select id="new-role" value={v.roleId} options={roleOptions} onChange={set("roleId")} />
+        </Field>
+        <Field label="Temporary password" htmlFor="new-password" error={errors.password} hint="8 to 72 characters. Share it with the employee.">
+          <Input id="new-password" type="password" autoComplete="new-password" value={v.password} onChange={onText("password")} invalid={Boolean(errors.password)} />
         </Field>
       </div>
+      {serverError ? (
+        <p role="alert" className="mt-4 border-l-4 border-danger bg-panel px-3 py-2 text-sm">
+          {serverError}
+        </p>
+      ) : null}
       <div className="mt-4 flex gap-2">
-        <Button type="submit">Create record</Button>
+        <Button type="submit" disabled={saving}>
+          {saving ? "Saving…" : "Create record"}
+        </Button>
         <Button variant="secondary" onClick={onCancel}>Cancel</Button>
       </div>
     </form>

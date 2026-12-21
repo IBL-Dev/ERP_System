@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { DEMO_TODAY, OVERTIME_STATUS_META, OVERTIME_STATUS_OPTIONS, PANEL_CLASS, PAYROLL_RULES } from "@/common/const";
+import { OVERTIME_STATUS_META, OVERTIME_STATUS_OPTIONS, PANEL_CLASS, PAYROLL_RULES } from "@/common/const";
 import type { Column, OvertimeRecord, OvertimeStatus, SelectOption } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -15,10 +15,10 @@ import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
-import { formatDate } from "@/lib/date";
+import { formatDate, todayIso } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useHr } from "../HrProvider";
-import { approverOf, fullName, salaryAt } from "../utils";
+import { fullName, salaryAt } from "../utils";
 import { EmployeeLink } from "./EmployeeLink";
 
 type Props = { onSaved: (message: string) => void; onCancel: () => void };
@@ -30,10 +30,10 @@ const suggestedRate = (basic: number) =>
   round2((basic / (PAYROLL_RULES.workingDays * PAYROLL_RULES.hoursPerDay)) * PAYROLL_RULES.overtimeMultiplier);
 
 function OvertimeForm({ onSaved, onCancel }: Props) {
-  const { employees, employeesById, saveOvertime } = useHr();
+  const { employees, employeesById, saveOvertime, meId, meName, canApprove } = useHr();
   const firstId = employees[0]?.id ?? "";
   const [employeeId, setEmployeeId] = useState(firstId);
-  const [date, setDate] = useState(DEMO_TODAY);
+  const [date, setDate] = useState(todayIso());
   const [hours, setHours] = useState("");
   const [rate, setRate] = useState(employees[0] ? String(suggestedRate(salaryAt(employees[0]))) : "");
   const [reason, setReason] = useState("");
@@ -41,8 +41,7 @@ function OvertimeForm({ onSaved, onCancel }: Props) {
   const [errors, setErrors] = useState<{ date?: string; hours?: string; rate?: string; reason?: string; approvedBy?: string }>({});
 
   const employee = employeesById[employeeId];
-  const approverId = employee ? approverOf(employee) : null;
-  const approverOptions: SelectOption[] = approverId && employeesById[approverId] ? [{ value: approverId, label: fullName(employeesById[approverId]) }] : [];
+  const approverOptions: SelectOption[] = canApprove && employee && employee.id !== meId ? [{ value: meId, label: meName }] : [];
   const [approvedBy, setApprovedBy] = useState("");
 
   const total = round2((Number(hours) || 0) * (Number(rate) || 0));
@@ -56,13 +55,13 @@ function OvertimeForm({ onSaved, onCancel }: Props) {
     if (picked) setRate(String(suggestedRate(salaryAt(picked))));
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     const h = Number(hours);
     const r = Number(rate);
     if (!date) found.date = "Choose the overtime date.";
-    else if (date > DEMO_TODAY) found.date = "The date cannot be in the future.";
+    else if (date > todayIso()) found.date = "The date cannot be in the future.";
     if (!hours || !Number.isFinite(h) || h <= 0 || h > 12) found.hours = "Enter hours above 0 and at most 12.";
     if (!rate || !Number.isFinite(r) || r <= 0) found.rate = "Enter a rate above 0.";
     if (!reason.trim()) found.reason = "Enter the reason for the overtime.";
@@ -70,7 +69,7 @@ function OvertimeForm({ onSaved, onCancel }: Props) {
     setErrors(found);
     if (Object.keys(found).length) return;
 
-    const message = saveOvertime({ employeeId, date, hours: h, rate: r, reason, status, approvedBy: status === "pending" ? null : approvedBy });
+    const message = await saveOvertime({ employeeId, date, hours: h, rate: r, reason, status, approvedBy: status === "pending" ? null : approvedBy });
     if (message) return setErrors({ date: message });
     onSaved(`Overtime recorded for ${employee ? fullName(employee) : employeeId}.`);
   };
@@ -86,7 +85,7 @@ function OvertimeForm({ onSaved, onCancel }: Props) {
           <Input id="ot-emp-id" value={employeeId} readOnly className="bg-hover" />
         </Field>
         <Field label="Date" htmlFor="ot-date" error={errors.date}>
-          <Input id="ot-date" type="date" max={DEMO_TODAY} value={date} onChange={(e) => setDate(e.target.value)} invalid={Boolean(errors.date)} />
+          <Input id="ot-date" type="date" max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} invalid={Boolean(errors.date)} />
         </Field>
         <Field label="Hours worked" htmlFor="ot-hours" error={errors.hours} hint="Overtime hours only.">
           <Input id="ot-hours" type="number" min={0} max={12} step={0.25} value={hours} onChange={(e) => setHours(e.target.value)} invalid={Boolean(errors.hours)} className="tabular-nums" />
@@ -132,22 +131,24 @@ function OvertimeForm({ onSaved, onCancel }: Props) {
 }
 
 function DecisionCell({ record }: { record: OvertimeRecord }) {
-  const { employeesById, meId, decideOvertime } = useHr();
-  const owner = employeesById[record.employeeId];
-  const approverId = owner ? approverOf(owner) : null;
+  const { employeesById, meId, canApprove, decideOvertime } = useHr();
+  const [error, setError] = useState<string | null>(null);
   if (record.status !== "pending") {
     const by = record.approvedBy && employeesById[record.approvedBy] ? fullName(employeesById[record.approvedBy]) : null;
     return <span className="text-sm text-ink-muted">{by ? `Decided by ${by}` : "-"}</span>;
   }
-  if (approverId === meId && record.employeeId !== meId) {
+  if (canApprove && record.employeeId !== meId) {
     return (
-      <div className="flex gap-2">
-        <Button size="sm" onClick={() => decideOvertime(record.id, "approved")}>Approve</Button>
-        <Button size="sm" variant="secondary" onClick={() => decideOvertime(record.id, "rejected")}>Reject</Button>
+      <div>
+        <div className="flex gap-2">
+          <Button size="sm" onClick={async () => setError(await decideOvertime(record.id, "approved"))}>Approve</Button>
+          <Button size="sm" variant="secondary" onClick={async () => setError(await decideOvertime(record.id, "rejected"))}>Reject</Button>
+        </div>
+        {error ? <p role="alert" className="mt-1 text-xs text-danger">{error}</p> : null}
       </div>
     );
   }
-  return <span className="text-sm text-ink-muted">Awaiting {approverId && employeesById[approverId] ? fullName(employeesById[approverId]) : "approver"}</span>;
+  return <span className="text-sm text-ink-muted">Awaiting approval</span>;
 }
 
 export function OvertimeView() {
