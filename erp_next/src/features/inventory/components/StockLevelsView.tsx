@@ -12,7 +12,9 @@ import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatNumber } from "@/lib/format";
-import { StockActions } from "./StockActions";
+import { Button } from "@/components/ui/Button";
+import { apiFetch } from "@/lib/api";
+import { StockActions, type Item } from "./StockActions";
 import { useStockItems } from "../useStockItems";
 import { stockLevel, sumStatus, totalQty } from "../utils";
 
@@ -42,6 +44,29 @@ const columns: Column<StockItem>[] = [
 export function StockLevelsView() {
   const { items, message, reload } = useStockItems();
   const [saved, setSaved] = useState("");
+  const [editing, setEditing] = useState<Item | null>(null);
+
+  async function remove(item: Item) {
+    if (!window.confirm(`Delete ${item.name}?`)) return;
+    try {
+      await apiFetch(`/api/inventory/items/${item.id}`, { method: "DELETE" });
+      setSaved("Item deleted.");
+      reload();
+    } catch (e) {
+      setSaved((e as Error).message);
+    }
+  }
+
+  const withActions: Column<StockItem>[] = [...columns, {
+    key: "actions",
+    header: "Actions",
+    cell: (row) => (
+      <div className="flex gap-2">
+        <Button size="sm" variant="secondary" onClick={() => setEditing(row as Item)}>Edit</Button>
+        <Button size="sm" variant="danger" onClick={() => remove(row as Item)}>Delete</Button>
+      </div>
+    ),
+  }];
   const [query, setQuery] = useState("");
   const [level, setLevel] = useState<StockLevelFilter>("all");
 
@@ -60,7 +85,7 @@ export function StockLevelsView() {
       <PageHeader
         title="Stock levels"
         code="INV01"
-        actions={<StockActions items={items} onSaved={(text) => { setSaved(text); reload(); }} />}
+        actions={<StockActions editing={editing} onClose={() => setEditing(null)} items={items} onSaved={(text) => { setSaved(text); reload(); }} />}
         description="Exact quantity of every item, split by status. Figures change as soon as a movement or count is posted."
       />
 
@@ -77,7 +102,7 @@ export function StockLevelsView() {
         <Select variant="filter" id="stock-level" label="Stock level" value={level} onChange={setLevel} options={STOCK_LEVEL_FILTERS} />
       </FilterBar>
 
-      <DataTable caption="Stock levels by item and status" columns={columns} rows={rows} rowKey={(i) => i.sku} empty={message} />
+      <DataTable caption="Stock levels by item and status" columns={withActions} rows={rows} rowKey={(i) => i.sku} empty={message} />
     </>
   );
 }

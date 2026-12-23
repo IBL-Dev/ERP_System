@@ -1,105 +1,56 @@
 "use client";
 
 import { useState } from "react";
-import { MOVEMENT_STAGES, STAGE_ACTION, STAGE_LABEL } from "@/common/const";
-import type { Column, Movement } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
-import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { cn } from "@/lib/cn";
-import { formatNumber } from "@/lib/format";
-import { useInventory } from "../InventoryProvider";
-import { nextStage } from "../utils";
+import { apiFetch } from "@/lib/api";
+import { useApi } from "../useApi";
 
-function StageTracker({ movement }: { movement: Movement }) {
-  const stages = MOVEMENT_STAGES[movement.kind];
-  const current = stages.indexOf(movement.stage);
-  return (
-    <div className="flex items-center gap-3">
-      <div aria-hidden className="flex gap-1">
-        {stages.map((stage, i) => (
-          <span key={stage} className={cn("h-1.5 w-5 rounded-full", i <= current ? "bg-accent" : "bg-line")} />
-        ))}
-      </div>
-      <StatusBadge tone={current === stages.length - 1 ? "success" : "info"}>{STAGE_LABEL[movement.stage]}</StatusBadge>
-    </div>
-  );
-}
+type Row = { id: number; quantity: number; status: "in_transit" | "received" | "available"; createdAt: string; updatedAt: string; item: { sku: string; name: string }; warehouse: { name: string } };
+const LABEL = { in_transit: "In Transit", received: "Received", available: "Available" };
+const NEXT = { in_transit: "received", received: "available", available: null } as const;
+const date = (v: string) => new Date(v).toLocaleString();
 
 export function MovementsView() {
-  const { movements, itemsBySku, advance, advanceAll } = useInventory();
-  const [notice, setNotice] = useState<string | null>(null);
+  const { data, error, reload } = useApi<Row[]>("/api/inventory/goods-flow");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const columns: Column<Movement>[] = [
-    { key: "id", header: "Document", cell: (m) => <span className="font-medium">{m.id}</span> },
-    { key: "ref", header: "Reference", cell: (m) => m.ref },
-    {
-      key: "item",
-      header: "Item",
-      cell: (m) => (
-        <div>
-          <p>{itemsBySku[m.sku]?.name ?? m.sku}</p>
-          <p className="text-xs text-ink-muted">{m.sku}</p>
-        </div>
-      ),
-    },
-    { key: "qty", header: "Qty", align: "right", cell: (m) => formatNumber(m.qty) },
-    { key: "progress", header: "Progress", cell: (m) => <StageTracker movement={m} /> },
-    {
-      key: "action",
-      header: "Next step",
-      cell: (m) => {
-        const next = nextStage(m);
-        return next ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              advance(m.id);
-              setNotice(null);
-            }}
-          >
-            {STAGE_ACTION[next]}
-          </Button>
-        ) : (
-          <span className="text-ink-muted">Completed</span>
-        );
-      },
-    },
-  ];
-
-  const inbound = movements.filter((m) => m.kind === "inbound");
-  const outbound = movements.filter((m) => m.kind === "outbound");
-
-  const runAuto = () => {
-    const moved = advanceAll();
-    setNotice(moved ? `Moved ${moved} document${moved === 1 ? "" : "s"} to the next step.` : "Nothing to process.");
-  };
+  async function advance(row: Row) {
+    setBusy(true);
+    try {
+      await apiFetch(`/api/inventory/goods-flow/${row.id}/status`, { method: "PATCH", body: { status: NEXT[row.status] } });
+      setMessage("Status updated.");
+      reload();
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <>
-      <PageHeader
-        title="Goods flow"
-        code="INV03"
-        description="Incoming goods are received into stock. Outgoing orders are picked, packed and shipped. Stock quantities update at each step that changes them."
-        actions={<Button onClick={runAuto}>Run auto movement</Button>}
+      <PageHeader title="Goods flow" description="Incoming stock counts once it is Available." />
+      {(message || error) && <p role="status" className="mb-3 text-sm">{error || message}</p>}
+      <DataTable
+        caption="Goods flow"
+        paginate
+        rows={data ?? []}
+        rowKey={(r) => String(r.id)}
+        empty={data ? "No goods flow records." : "Loading…"}
+        columns={[
+          { key: "id", header: "ID", cell: (r) => r.id, sortValue: (r) => r.id },
+          { key: "item", header: "Product", cell: (r) => `${r.item.sku} · ${r.item.name}` },
+          { key: "place", header: "Warehouse", cell: (r) => r.warehouse.name },
+          { key: "qty", header: "Quantity", align: "right", cell: (r) => r.quantity },
+          { key: "status", header: "Status", cell: (r) => LABEL[r.status] },
+          { key: "created", header: "Created", cell: (r) => date(r.createdAt) },
+          { key: "updated", header: "Updated", cell: (r) => date(r.updatedAt) },
+          { key: "act", header: "Action", cell: (r) => { const next = NEXT[r.status]; return next && <Button size="sm" disabled={busy} onClick={() => advance(r)}>Mark {LABEL[next]}</Button>; } },
+        ]}
       />
-
-      <Notice>{notice}</Notice>
-
-      <section aria-labelledby="inbound" className="mb-8">
-        <h2 id="inbound" className="mb-1 font-semibold">Incoming goods</h2>
-        <p className="mb-3 text-sm text-ink-muted">Receiving moves units from in transit to available.</p>
-        <DataTable caption="Incoming goods" columns={columns} rows={inbound} rowKey={(m) => m.id} />
-      </section>
-
-      <section aria-labelledby="outbound">
-        <h2 id="outbound" className="mb-1 font-semibold">Outgoing orders</h2>
-        <p className="mb-3 text-sm text-ink-muted">Shipping removes the reserved units from stock.</p>
-        <DataTable caption="Outgoing orders" columns={columns} rows={outbound} rowKey={(m) => m.id} />
-      </section>
     </>
   );
 }
