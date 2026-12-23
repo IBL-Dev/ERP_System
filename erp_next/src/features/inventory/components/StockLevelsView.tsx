@@ -12,7 +12,8 @@ import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatNumber } from "@/lib/format";
-import { useInventory } from "../InventoryProvider";
+import { StockActions } from "./StockActions";
+import { useStockItems } from "../useStockItems";
 import { stockLevel, sumStatus, totalQty } from "../utils";
 
 const columns: Column<StockItem>[] = [
@@ -39,7 +40,8 @@ const columns: Column<StockItem>[] = [
 ];
 
 export function StockLevelsView() {
-  const { items } = useInventory();
+  const { items, message, reload } = useStockItems();
+  const [saved, setSaved] = useState("");
   const [query, setQuery] = useState("");
   const [level, setLevel] = useState<StockLevelFilter>("all");
 
@@ -58,8 +60,11 @@ export function StockLevelsView() {
       <PageHeader
         title="Stock levels"
         code="INV01"
+        actions={<StockActions items={items} onSaved={(text) => { setSaved(text); reload(); }} />}
         description="Exact quantity of every item, split by status. Figures change as soon as a movement or count is posted."
       />
+
+      {saved && <p role="status" className="mb-3 text-sm">{saved}</p>}
 
       <StatGrid>
         {STOCK_STATUSES.map((status) => (
@@ -72,7 +77,7 @@ export function StockLevelsView() {
         <Select variant="filter" id="stock-level" label="Stock level" value={level} onChange={setLevel} options={STOCK_LEVEL_FILTERS} />
       </FilterBar>
 
-      <DataTable caption="Stock levels by item and status" columns={columns} rows={rows} rowKey={(i) => i.sku} empty="No items match your search." />
+      <DataTable caption="Stock levels by item and status" columns={columns} rows={rows} rowKey={(i) => i.sku} empty={message} />
     </>
   );
 }
