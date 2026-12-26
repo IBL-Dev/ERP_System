@@ -1,24 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { ROUTES, STAFF_NAMES } from "@/common/const";
+import { ROUTES } from "@/common/const";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useSupplier } from "../SupplierProvider";
-import { canApprove, isLate, poDisplayStatus, reorderSuggestions, requisitionValue } from "../utils";
+import { isLate, poDisplayStatus, reorderSuggestions, requisitionValue } from "../utils";
 import { SupplierLink } from "./SupplierLink";
 
 export function OverviewView() {
-  const { suppliers, contracts, requisitions, orders, paymentNotes, meId } = useSupplier();
-  const { items, movements } = useInventory();
+  const { suppliers, contracts, requisitions, orders, paymentNotes, canApprove } = useSupplier();
+  const { items, movements } = useSupplier();
 
   const toReorder = reorderSuggestions(items, suppliers, contracts, requisitions).filter((s) => !s.openRequisition).length;
-  const awaitingMe = requisitions.filter((r) => canApprove(r, meId));
+  const awaitingMe = requisitions.filter(canApprove);
   const arrived = orders.filter((o) => poDisplayStatus(o, movements) === "arrived").length;
   const late = orders.filter((o) => isLate(o, movements));
   const openNotes = paymentNotes.filter((n) => n.status === "sent").length;
@@ -95,7 +94,7 @@ export function OverviewView() {
               ))}
             </ul>
           )}
-          <p className="mt-3 text-xs text-ink-muted">Approvers are the requester&apos;s department head, or {STAFF_NAMES["EMP-1005"]} above the approval limit.</p>
+          <p className="mt-3 text-xs text-ink-muted">Admins approve requisitions; above the approval limit a Super Admin must. Nobody approves their own request.</p>
         </Panel>
       </div>
     </>

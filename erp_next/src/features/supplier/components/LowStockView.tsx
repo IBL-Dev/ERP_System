@@ -11,7 +11,6 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { stockLevel } from "@/features/inventory/utils";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useSupplier } from "../SupplierProvider";
@@ -20,7 +19,7 @@ import { SupplierLink } from "./SupplierLink";
 
 export function LowStockView() {
   const { suppliers, contracts, requisitions, requestReorder } = useSupplier();
-  const { items } = useInventory();
+  const { items } = useSupplier();
   const [notice, setNotice] = useState<string | null>(null);
 
   const rows = reorderSuggestions(items, suppliers, contracts, requisitions);
@@ -28,10 +27,10 @@ export function LowStockView() {
     .filter((r) => !r.openRequisition && r.offer)
     .reduce((t, r) => t + r.suggestedQty * (r.offer?.price ?? 0), 0);
 
-  const order = (sku: string, name: string) => {
-    const result = requestReorder(sku);
+  const order = async (sku: string, name: string) => {
+    const result = await requestReorder(sku);
     if (result.ok) setNotice(`Requisition ${result.id} created for ${name}. It is waiting for approval.`);
-    else setNotice(result.reason === "no-supplier" ? `No active supplier contract covers ${name}.` : `${name} already has an open requisition.`);
+    else setNotice(`${name}: ${result.reason}`);
   };
 
   const columns: Column<ReorderSuggestion>[] = [

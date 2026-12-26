@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { DEMO_TODAY, ROUTES } from "@/common/const";
+import { ROUTES } from "@/common/const";
 import type { Column, PoLine } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -15,41 +16,45 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { ReadOnlyInput } from "@/components/ui/ReadOnlyInput";
 import { Select } from "@/components/ui/Select";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { addDays } from "@/lib/date";
 import { formatMoney, formatNumber } from "@/lib/format";
+import { TODAY } from "../today";
 import { useSupplier } from "../SupplierProvider";
-import { contractStatus, currentContract, nextNumber, validateOrderDates } from "../utils";
+import { currentContract, nextNumber, orderBlocker, validateOrderDates } from "../utils";
 
 type Draft = { sku: string; qty: number };
 
 export function PurchaseOrderBuilderView() {
   const router = useRouter();
   const { suppliers, contracts, orders, suppliersById, createOrder } = useSupplier();
-  const { itemsBySku } = useInventory();
+  const { itemsBySku } = useSupplier();
 
-  // Only active suppliers whose contract has not expired can be ordered from.
-  const orderable = suppliers.filter((s) => {
-    const c = currentContract(s.id, contracts);
-    return s.status === "active" && c && contractStatus(c) !== "expired" && Object.keys(c.prices).length > 0;
-  });
-
-  const [supplierId, setSupplierId] = useState(orderable[0]?.id ?? "");
-  const [orderDate, setOrderDate] = useState<string>(DEMO_TODAY);
+  // Every supplier is listed; one that cannot be ordered from says why.
+  const [selectedId, setSupplierId] = useState("");
+  const [orderDate, setOrderDate] = useState<string>(TODAY);
   const [expectedOverride, setExpectedOverride] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [sku, setSku] = useState("");
   const [qty, setQty] = useState("1");
   const [error, setError] = useState<string | null>(null);
 
+  // Worked out on each render, so it stays right when the data is reloaded.
+  const supplierId = suppliersById[selectedId] ? selectedId : (suppliers.find((s) => !orderBlocker(s, contracts))?.id ?? suppliers[0]?.id ?? "");
   const supplier = suppliersById[supplierId];
+  const blocker = supplier ? orderBlocker(supplier, contracts) : null;
+  const canOrder = Boolean(supplier) && !blocker;
   const contract = currentContract(supplierId, contracts);
-  const skus = contract ? Object.keys(contract.prices) : [];
+  const skus = contract && canOrder ? Object.keys(contract.prices) : [];
   const chosenSku = skus.includes(sku) ? sku : (skus[0] ?? "");
-  const expectedOn = expectedOverride ?? (supplier ? addDays(orderDate || DEMO_TODAY, supplier.leadTimeDays) : "");
+  const expectedOn = expectedOverride ?? (supplier ? addDays(orderDate || TODAY, supplier.leadTimeDays) : "");
   const nextPo = `PO-${nextNumber(orders.map((o) => o.id), 4500)}`;
 
-  const supplierOptions = orderable.map((s) => ({ value: s.id, label: `${s.id} – ${s.name}` }));
+  const supplierOptions = suppliers.length
+    ? suppliers.map((s) => {
+        const reason = orderBlocker(s, contracts);
+        return { value: s.id, label: `${s.id} – ${s.name}${reason ? ` (${reason})` : ""}` };
+      })
+    : [{ value: "", label: "No suppliers yet" }];
   const productOptions = skus.map((k) => ({ value: k, label: `${k} – ${itemsBySku[k]?.name ?? k} (${formatMoney(contract!.prices[k])})` }));
 
   const lines: PoLine[] = drafts.map((d, i) => ({ id: `Line ${i + 1}`, ...d, unitPrice: contract?.prices[d.sku] ?? 0 }));
@@ -66,12 +71,12 @@ export function PurchaseOrderBuilderView() {
     setQty("1");
   };
 
-  const save = (draft: boolean) => {
+  const save = async (draft: boolean) => {
     if (!supplier) return setError("Choose a supplier.");
     if (drafts.length === 0) return setError("Add at least one item.");
     const dateError = validateOrderDates(orderDate, expectedOn, true);
     if (dateError) return setError(dateError);
-    const result = createOrder({ supplierId, lines: drafts, orderDate, expectedOn, draft });
+    const result = await createOrder({ supplierId, lines: drafts, orderDate, expectedOn, draft });
     if (!result.ok) return setError(result.reason);
     router.push(ROUTES.supplier.order(result.id));
   };
@@ -111,7 +116,7 @@ export function PurchaseOrderBuilderView() {
       <PageHeader
         title="New purchase order"
         code="SUP05"
-        description="Prices come from the supplier's contract. Suppliers on hold or with an expired contract are not listed. Save a draft to finish later, or issue the order now."
+        description="Prices come from the supplier's contract. To order, a supplier must be active and have a current contract with agreed prices. Save a draft to finish later, or issue the order now."
       />
 
       <Notice tone="danger">{error}</Notice>
@@ -135,8 +140,19 @@ export function PurchaseOrderBuilderView() {
                 }}
               />
             </Field>
+            {(blocker || !supplier) && (
+              <p className="text-sm text-ink-muted">
+                {supplier ? `You cannot order from ${supplier.name}: ${blocker}. ` : "Add a supplier before creating an order. "}
+                <Link
+                  href={!supplier ? ROUTES.supplier.suppliers : blocker === "no contract" || blocker === "contract expired" || blocker === "contract not started" ? ROUTES.supplier.contracts : ROUTES.supplier.supplier(supplier.id)}
+                  className="text-accent hover:underline"
+                >
+                  Fix this
+                </Link>
+              </p>
+            )}
             <Field label="Order date" htmlFor="po-date">
-              <Input id="po-date" type="date" max={DEMO_TODAY} value={orderDate} onChange={(e) => setOrderDate(e.target.value)} />
+              <Input id="po-date" type="date" max={TODAY} value={orderDate} onChange={(e) => setOrderDate(e.target.value)} />
             </Field>
             <Field label="Expected delivery date" htmlFor="po-expected" hint={supplier ? `Suggested from the supplier's ${supplier.leadTimeDays}-day delivery time.` : undefined}>
               <Input id="po-expected" type="date" min={orderDate || undefined} value={expectedOn} onChange={(e) => setExpectedOverride(e.target.value)} />
@@ -164,8 +180,8 @@ export function PurchaseOrderBuilderView() {
               ]}
             />
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button onClick={() => save(false)} disabled={orderable.length === 0}>Issue purchase order</Button>
-              <Button variant="secondary" onClick={() => save(true)} disabled={orderable.length === 0}>Save as draft</Button>
+              <Button onClick={() => save(false)} disabled={!canOrder}>Issue purchase order</Button>
+              <Button variant="secondary" onClick={() => save(true)} disabled={!canOrder}>Save as draft</Button>
               <Button variant="secondary" onClick={() => router.push(ROUTES.supplier.orders)}>Cancel</Button>
             </div>
           </Panel>

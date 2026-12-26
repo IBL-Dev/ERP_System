@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { REQUISITION_APPROVAL_LIMIT, REQUISITION_FILTERS, REQUISITION_STATUS_META, ROUTES, STAFF_NAMES } from "@/common/const";
+import { REQUISITION_APPROVAL_LIMIT, REQUISITION_FILTERS, REQUISITION_STATUS_META, ROUTES } from "@/common/const";
 import type { Column, Requisition, RequisitionFilter } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -13,27 +13,26 @@ import { Select } from "@/components/ui/Select";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { formatDate } from "@/lib/date";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useSupplier } from "../SupplierProvider";
-import { approverIdFor, canApprove, requisitionValue } from "../utils";
+import { requisitionValue } from "../utils";
 import { SupplierLink } from "./SupplierLink";
 
 export function RequisitionsView() {
-  const { requisitions, meId, decideRequisition, createOrder } = useSupplier();
-  const { itemsBySku } = useInventory();
+  const { requisitions, decideRequisition, createOrder, canApprove, approverLabel } = useSupplier();
+  const { itemsBySku } = useSupplier();
   const [filter, setFilter] = useState<RequisitionFilter>("all");
   const [notice, setNotice] = useState<string | null>(null);
 
   const rows = useMemo(() => requisitions.filter((r) => filter === "all" || r.status === filter), [requisitions, filter]);
 
-  const awaitingMe = requisitions.filter((r) => canApprove(r, meId)).length;
+  const awaitingMe = requisitions.filter(canApprove).length;
   const pending = requisitions.filter((r) => r.status === "pending").length;
   const approved = requisitions.filter((r) => r.status === "approved").length;
 
-  const makeOrder = (r: Requisition) => {
-    const result = createOrder({ supplierId: r.supplierId, lines: [{ sku: r.sku, qty: r.qty }], requisitionId: r.id });
+  const makeOrder = async (r: Requisition) => {
+    const result = await createOrder({ supplierId: r.supplierId, lines: [{ sku: r.sku, qty: r.qty }], requisitionId: r.id });
     setNotice(result.ok ? `Purchase order ${result.id} issued. Inventory has been told to expect the goods.` : result.reason);
   };
 
@@ -69,18 +68,18 @@ export function RequisitionsView() {
       cell: (r) => {
         if (r.status === "pending") {
           // Approval control: only the responsible approver sees the buttons.
-          return canApprove(r, meId) ? (
+          return canApprove(r) ? (
             <div className="flex gap-2">
               <Button size="sm" onClick={() => decideRequisition(r.id, "approved")}>Approve</Button>
               <Button size="sm" variant="secondary" onClick={() => decideRequisition(r.id, "rejected")}>Reject</Button>
             </div>
           ) : (
-            <span className="text-sm text-ink-muted">Awaiting {STAFF_NAMES[approverIdFor(r)]}</span>
+            <span className="text-sm text-ink-muted">Awaiting {approverLabel(r)}</span>
           );
         }
         if (r.status === "approved") return <Button size="sm" onClick={() => makeOrder(r)}>Create purchase order</Button>;
         if (r.status === "ordered") return <span className="text-sm text-ink-muted">{r.poId}</span>;
-        return <span className="text-sm text-ink-muted">Rejected by {r.decidedBy ? STAFF_NAMES[r.decidedBy] : "-"}</span>;
+        return <span className="text-sm text-ink-muted">Rejected by {r.decidedBy ?? "-"}</span>;
       },
     },
   ];

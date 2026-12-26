@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { FINANCE_TEAM, GRN_STATUS_META, PO_STATUS_META, PRICE_TOLERANCE_PCT, ROUTES, WAREHOUSES } from "@/common/const";
+import { FINANCE_TEAM, GRN_STATUS_META, PO_STATUS_META, PRICE_TOLERANCE_PCT, ROUTES } from "@/common/const";
 import type { Column, PoLine } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -14,8 +14,6 @@ import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useHr } from "@/features/hr/HrProvider";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useSupplier } from "../SupplierProvider";
@@ -26,9 +24,9 @@ import { SupplierLink } from "./SupplierLink";
 type Banner = { tone: "success" | "danger"; text: string };
 
 export function GoodsReceiptDetailView({ id }: { id: string }) {
-  const { receiptsById, ordersById, suppliersById, paymentNotes, confirmReceipt, voidReceipt } = useSupplier();
-  const { itemsBySku, movements } = useInventory();
-  const { employeesById } = useHr();
+  const { receiptsById, ordersById, suppliersById, paymentNotes, confirmReceipt, voidReceipt, warehouses } = useSupplier();
+  const { itemsBySku, movements } = useSupplier();
+  const { employeesById } = useSupplier();
 
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -50,20 +48,20 @@ export function GoodsReceiptDetailView({ id }: { id: string }) {
 
   const po = ordersById[grn.poId];
   const supplier = suppliersById[grn.supplierId];
-  const warehouse = WAREHOUSES.find((w) => w.id === grn.warehouseId);
+  const warehouse = warehouses.find((w) => w.id === grn.warehouseId);
   const person = employeesById[grn.receivedById];
   const note = po?.paymentNoteId ? paymentNotes.find((n) => n.id === po.paymentNoteId) : undefined;
-  const variance = po ? invoiceVariance(po, grn.acceptedQty, grn.invoiceAmount) : null;
+  const variance = po ? invoiceVariance(po, grn.acceptedQty, grn.invoiceAmount, grn.acceptedByLine) : null;
   const pending = grn.status === "pending";
 
-  const doConfirm = () => {
+  const doConfirm = async () => {
     setConfirming(false);
-    const error = confirmReceipt(grn.id);
+    const error = await confirmReceipt(grn.id);
     setNotice(error ? { tone: "danger", text: error } : { tone: "success", text: `${grn.grnNumber} confirmed. A payment note for ${formatMoney(grn.invoiceAmount)} was sent to ${FINANCE_TEAM}.` });
   };
 
-  const doVoid = () => {
-    const error = voidReceipt(grn.id, reason);
+  const doVoid = async () => {
+    const error = await voidReceipt(grn.id, reason);
     if (error) return setNotice({ tone: "danger", text: error });
     setVoiding(false);
     setReason("");

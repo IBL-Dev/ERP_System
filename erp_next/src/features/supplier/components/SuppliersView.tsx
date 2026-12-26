@@ -41,9 +41,9 @@ export function SuppliersView() {
     );
   }, [suppliers, query, status]);
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!toDelete) return;
-    const error = deleteSupplier(toDelete.id);
+    const error = await deleteSupplier(toDelete.id);
     setNotice(error ? { tone: "danger", text: error } : { tone: "success", text: `${toDelete.name} was deleted.` });
     setToDelete(null);
   };

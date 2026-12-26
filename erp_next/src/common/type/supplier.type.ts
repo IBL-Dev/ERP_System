@@ -1,5 +1,5 @@
 import type { Department } from "./hr.type";
-import type { StockItem } from "./inventory.type";
+import type { Movement, StockItem } from "./inventory.type";
 import type { Tone } from "./ui.type";
 
 export type SupplierStatus = "active" | "on-hold";
@@ -109,6 +109,8 @@ export type GoodsReceipt = {
   status: GrnStatus;
   /** Units accepted after inspection. */
   acceptedQty: number;
+  /** Accepted units per order line id. */
+  acceptedByLine?: Record<string, number>;
   invoiceAmount: number;
   voidReason: string | null;
 };
@@ -232,9 +234,7 @@ export type NewPurchaseOrder = {
   draft?: boolean;
 };
 
-export type ReorderResult =
-  | { ok: true; id: string }
-  | { ok: false; reason: "no-supplier" | "already-requested" };
+export type ReorderResult = SaveResult;
 
 export type ReceiptInput = {
   poId: string;
@@ -243,83 +243,78 @@ export type ReceiptInput = {
   receivedById: string;
   acceptedQty: number;
   invoiceAmount: number;
+  /** Sent when an order has several items, so each accepted quantity is known. */
+  lines?: { lineId: string; qty: number }[];
 };
 
 export type PerformanceInput = { supplierId: string; periodStart: string; periodEnd: string };
 
-export type SupplierAction =
-  | { type: "addSupplier"; supplier: Supplier }
-  | { type: "updateSupplier"; supplier: Supplier }
-  | { type: "deleteSupplier"; id: string }
-  | { type: "setSupplierStatus"; id: string; status: SupplierStatus }
-  | { type: "addContract"; contract: SupplierContract }
-  | { type: "updateContract"; contract: SupplierContract }
-  | { type: "deleteContract"; id: string }
-  | { type: "setContractPrice"; contractId: string; sku: string; price: number }
-  | { type: "renewContract"; contractId: string; end: string }
-  | { type: "createRequisition"; requisition: Requisition }
-  | { type: "decideRequisition"; id: string; decision: "approved" | "rejected"; byId: string }
-  | { type: "createOrder"; order: PurchaseOrder }
-  | { type: "replaceOrder"; order: PurchaseOrder }
-  | { type: "issueOrder"; id: string; movementIds: string[]; lines: PoLine[] }
-  | { type: "cancelOrder"; id: string }
-  | { type: "createReceipt"; receipt: GoodsReceipt }
-  | { type: "updateReceipt"; receipt: GoodsReceipt }
-  | { type: "voidReceipt"; id: string; reason: string }
-  | { type: "confirmReceipt"; id: string; delivery: DeliveryRecord; note: PaymentNote }
-  | { type: "markNotePaid"; id: string; paidOn: string }
-  | { type: "addPerformance"; record: SupplierPerformance }
-  | { type: "updatePerformance"; record: SupplierPerformance }
-  | { type: "deletePerformance"; id: string };
+export type SupplierData = SupplierState & {
+  /** Inventory products. */
+  items: (StockItem & { productId: number })[];
+  /** Expected deliveries in the Inventory goods flow that belong to purchase orders. */
+  movements: Movement[];
+  warehouses: (Warehouse & { isActive: boolean })[];
+  /** People who can be recorded as having received goods. */
+  employees: { id: string; firstName: string; lastName: string; status: "active" }[];
+};
 
 /** Methods that return `string | null` give the reason it failed, or null when it worked. */
-export type SupplierContextValue = SupplierState & {
+export type SupplierContextValue = SupplierData & {
+  itemsBySku: Record<string, SupplierData["items"][number]>;
+  employeesById: Record<string, SupplierData["employees"][number]>;
+  status: "loading" | "ready" | "error";
+  loadError: string | null;
+  actionError: string | null;
+  reload: () => Promise<void>;
+  canApprove: (requisition: Requisition) => boolean;
+  approverLabel: (requisition: Requisition) => string;
   suppliersById: Record<string, Supplier>;
   ordersById: Record<string, PurchaseOrder>;
   receiptsById: Record<string, GoodsReceipt>;
   /** The signed-in user's employee id (for approvals and "received by"). */
   meId: string;
 
-  addSupplier: (input: SupplierInput) => string;
-  updateSupplier: (id: string, input: SupplierInput) => string | null;
+  addSupplier: (input: SupplierInput) => Promise<SaveResult>;
+  updateSupplier: (id: string, input: SupplierInput) => Promise<string | null>;
   /** Refuses when the supplier has contracts, orders, receipts, performance records or requisitions. */
-  deleteSupplier: (id: string) => string | null;
-  setSupplierStatus: (id: string, status: SupplierStatus) => void;
+  deleteSupplier: (id: string) => Promise<string | null>;
+  setSupplierStatus: (id: string, status: SupplierStatus) => Promise<string | null>;
 
-  createContract: (input: ContractInput) => SaveResult;
-  updateContract: (id: string, input: ContractInput) => string | null;
+  createContract: (input: ContractInput) => Promise<SaveResult>;
+  updateContract: (id: string, input: ContractInput) => Promise<string | null>;
   /** Refuses when purchase orders were placed under the contract. */
-  deleteContract: (id: string) => string | null;
-  setContractPrice: (contractId: string, sku: string, price: number) => void;
-  renewContract: (contractId: string) => string | null;
+  deleteContract: (id: string) => Promise<string | null>;
+  setContractPrice: (contractId: string, sku: string, price: number) => Promise<string | null>;
+  renewContract: (contractId: string) => Promise<string | null>;
 
   /** Raises a requisition for a low-stock item, using the cheapest active contract price. */
-  requestReorder: (sku: string) => ReorderResult;
-  decideRequisition: (id: string, decision: "approved" | "rejected") => void;
+  requestReorder: (sku: string) => Promise<ReorderResult>;
+  decideRequisition: (id: string, decision: "approved" | "rejected") => Promise<string | null>;
 
   /** Creates a purchase order at contract prices: issued (tells Inventory to expect the goods) or, with `draft`, saved for later. */
-  createOrder: (input: NewPurchaseOrder) => SaveResult;
+  createOrder: (input: NewPurchaseOrder) => Promise<SaveResult>;
   /** Draft orders only. */
-  updateOrderDetails: (id: string, input: { orderDate: string; expectedOn: string }) => string | null;
-  addOrderLine: (poId: string, sku: string, qty: number) => string | null;
-  updateOrderLine: (poId: string, lineId: string, qty: number) => string | null;
-  removeOrderLine: (poId: string, lineId: string) => string | null;
-  issueOrder: (id: string) => string | null;
+  updateOrderDetails: (id: string, input: { orderDate: string; expectedOn: string }) => Promise<string | null>;
+  addOrderLine: (poId: string, sku: string, qty: number) => Promise<string | null>;
+  updateOrderLine: (poId: string, lineId: string, qty: number) => Promise<string | null>;
+  removeOrderLine: (poId: string, lineId: string) => Promise<string | null>;
+  issueOrder: (id: string) => Promise<string | null>;
   /** Draft, or issued and not yet arrived. Never deletes: the order stays on record as cancelled. */
-  cancelOrder: (id: string) => string | null;
+  cancelOrder: (id: string) => Promise<string | null>;
 
   /** Records goods that arrived in a warehouse. Starts as "pending". */
-  createReceipt: (input: ReceiptInput) => SaveResult;
+  createReceipt: (input: ReceiptInput) => Promise<SaveResult>;
   /** Pending receipts only. The purchase order cannot be changed. */
-  updateReceipt: (id: string, input: ReceiptInput) => string | null;
+  updateReceipt: (id: string, input: ReceiptInput) => Promise<string | null>;
   /** Confirms a pending receipt: records the delivery and sends a payment note to Finance. */
-  confirmReceipt: (id: string) => string | null;
+  confirmReceipt: (id: string) => Promise<string | null>;
   /** Pending receipts only. A confirmed receipt has already gone to Finance. */
-  voidReceipt: (id: string, reason: string) => string | null;
+  voidReceipt: (id: string, reason: string) => Promise<string | null>;
   /** Finance pays the supplier for a payment note. */
-  markNotePaid: (id: string) => void;
+  markNotePaid: (id: string) => Promise<string | null>;
 
-  createPerformance: (input: PerformanceInput) => SaveResult;
-  updatePerformance: (id: string, input: PerformanceInput) => string | null;
-  deletePerformance: (id: string) => string | null;
+  createPerformance: (input: PerformanceInput) => Promise<SaveResult>;
+  updatePerformance: (id: string, input: PerformanceInput) => Promise<string | null>;
+  deletePerformance: (id: string) => Promise<string | null>;
 };

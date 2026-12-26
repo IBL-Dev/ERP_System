@@ -14,7 +14,6 @@ import { Select } from "@/components/ui/Select";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useSupplier } from "../SupplierProvider";
@@ -24,7 +23,7 @@ import { SupplierLink } from "./SupplierLink";
 export function PurchaseOrdersView() {
   const router = useRouter();
   const { orders, suppliersById } = useSupplier();
-  const { itemsBySku, movements } = useInventory();
+  const { itemsBySku, movements } = useSupplier();
   const [filter, setFilter] = useState<PurchaseOrderFilter>("all");
   const [query, setQuery] = useState("");
 

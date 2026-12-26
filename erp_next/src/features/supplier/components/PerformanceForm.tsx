@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { DEMO_TODAY, PANEL_CLASS } from "@/common/const";
+import { PANEL_CLASS } from "@/common/const";
 import type { SupplierPerformance } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -11,6 +11,7 @@ import { ReadOnlyInput } from "@/components/ui/ReadOnlyInput";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/cn";
 import { addMonths, monthOf } from "@/lib/date";
+import { TODAY } from "../today";
 import { useSupplier } from "../SupplierProvider";
 import { isIsoDate, performanceFor } from "../utils";
 
@@ -28,8 +29,8 @@ type Props = {
 export function PerformanceForm({ record, onSaved, onCancel }: Props) {
   const { suppliers, suppliersById, deliveries, createPerformance, updatePerformance } = useSupplier();
   const [supplierId, setSupplierId] = useState(record?.supplierId ?? "");
-  const [periodStart, setPeriodStart] = useState<string>(record?.periodStart ?? `${addMonths(monthOf(DEMO_TODAY), -3)}-01`);
-  const [periodEnd, setPeriodEnd] = useState<string>(record?.periodEnd ?? DEMO_TODAY);
+  const [periodStart, setPeriodStart] = useState<string>(record?.periodStart ?? `${addMonths(monthOf(TODAY), -3)}-01`);
+  const [periodEnd, setPeriodEnd] = useState<string>(record?.periodEnd ?? TODAY);
   const [errors, setErrors] = useState<Partial<Record<"supplierId" | "periodStart" | "periodEnd", string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -38,7 +39,7 @@ export function PerformanceForm({ record, onSaved, onCancel }: Props) {
   const figures = supplier && validPeriod ? performanceFor(supplierId, periodStart, periodEnd, deliveries) : null;
   const supplierOptions = [{ value: "", label: "Select a supplier" }, ...suppliers.map((s) => ({ value: s.id, label: `${s.id} – ${s.name}` }))];
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     if (!supplierId) found.supplierId = "Choose a supplier.";
@@ -50,11 +51,11 @@ export function PerformanceForm({ record, onSaved, onCancel }: Props) {
     if (Object.keys(found).length) return;
 
     if (record) {
-      const error = updatePerformance(record.id, { supplierId, periodStart, periodEnd });
+      const error = await updatePerformance(record.id, { supplierId, periodStart, periodEnd });
       if (error) return setFormError(error);
       onSaved(record.id, `Performance record ${record.id} was updated.`);
     } else {
-      const result = createPerformance({ supplierId, periodStart, periodEnd });
+      const result = await createPerformance({ supplierId, periodStart, periodEnd });
       if (!result.ok) return setFormError(result.reason);
       onSaved(result.id, `Performance record ${result.id} was created.`);
     }

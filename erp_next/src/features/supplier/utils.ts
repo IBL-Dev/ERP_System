@@ -2,11 +2,8 @@ import {
   CONTRACT_EXPIRY_WARNING_DAYS,
   CONTRACT_FILE_EXTENSIONS,
   CONTRACT_FILE_MAX_BYTES,
-  DEMO_TODAY,
-  DEPARTMENT_HEAD,
   PERFORMANCE_CLOSE_MARGIN,
   PRICE_TOLERANCE_PCT,
-  REQUISITION_APPROVAL_LIMIT,
 } from "@/common/const";
 import type {
   ContractInput,
@@ -31,6 +28,7 @@ import type {
 } from "@/common/type";
 import { stockLevel } from "@/features/inventory/utils";
 import { daysBetween } from "@/lib/date";
+import { TODAY } from "./today";
 
 export { nextNumber } from "@/lib/ids";
 
@@ -39,8 +37,8 @@ export const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // ---------- contracts and offers ----------
 export function contractStatus(contract: SupplierContract): ContractStatus {
-  if (contract.end < DEMO_TODAY) return "expired";
-  return daysBetween(DEMO_TODAY, contract.end) <= CONTRACT_EXPIRY_WARNING_DAYS ? "expiring" : "active";
+  if (contract.end < TODAY) return "expired";
+  return daysBetween(TODAY, contract.end) <= CONTRACT_EXPIRY_WARNING_DAYS ? "expiring" : "active";
 }
 
 /** Prices a supplier can be ordered from: active supplier, contract not expired. */
@@ -57,22 +55,26 @@ export function offersFor(sku: string, suppliers: Supplier[], contracts: Supplie
     .sort((a, b) => a.price - b.price);
 }
 
-/** Contract that currently applies to a supplier (the one ending last). */
-export const currentContract = (supplierId: string, contracts: SupplierContract[]) =>
-  contracts.filter((c) => c.supplierId === supplierId).sort((a, b) => b.end.localeCompare(a.end))[0];
+/** Contract that applies to a supplier: one running today if there is one, otherwise the one ending last. */
+export const currentContract = (supplierId: string, contracts: SupplierContract[]) => {
+  const own = contracts.filter((c) => c.supplierId === supplierId).sort((a, b) => b.end.localeCompare(a.end));
+  return own.find((c) => c.start <= TODAY && c.end >= TODAY) ?? own[0];
+};
+
+/** Why a supplier cannot be ordered from today, or null when it can. The backend applies the same rules. */
+export function orderBlocker(supplier: Supplier, contracts: SupplierContract[]): string | null {
+  if (supplier.status !== "active") return "on hold";
+  const contract = currentContract(supplier.id, contracts);
+  if (!contract) return "no contract";
+  if (contract.end < TODAY) return "contract expired";
+  if (contract.start > TODAY) return "contract not started";
+  return Object.keys(contract.prices).length === 0 ? "no agreed prices" : null;
+}
 
 // ---------- requisitions and orders ----------
 export const requisitionValue = (r: Requisition) => round2(r.qty * r.unitPrice);
 export const poTotal = (po: PurchaseOrder) => round2(po.lines.reduce((t, l) => t + l.qty * l.unitPrice, 0));
 export const poUnits = (po: PurchaseOrder) => po.lines.reduce((t, l) => t + l.qty, 0);
-
-/** Who may approve: the requester's department head, or the Supplier head above the value limit. Never the requester. */
-export function approverIdFor(r: Requisition): string {
-  return requisitionValue(r) > REQUISITION_APPROVAL_LIMIT ? DEPARTMENT_HEAD.supplier : DEPARTMENT_HEAD[r.department];
-}
-
-export const canApprove = (r: Requisition, userId: string) =>
-  r.status === "pending" && approverIdFor(r) === userId && r.requesterId !== userId;
 
 /** On the way until every goods-receipt document in Inventory has been received. */
 export function arrivalOf(po: PurchaseOrder, movements: Movement[]): "on-the-way" | "arrived" {
@@ -85,11 +87,11 @@ export function poDisplayStatus(po: PurchaseOrder, movements: Movement[]): Purch
 }
 
 export const isLate = (po: PurchaseOrder, movements: Movement[]) =>
-  poDisplayStatus(po, movements) === "on-the-way" && po.expectedOn < DEMO_TODAY;
+  poDisplayStatus(po, movements) === "on-the-way" && po.expectedOn < TODAY;
 
 export function noteDisplayStatus(note: PaymentNote): PaymentNoteDisplayStatus {
   if (note.status === "paid") return "paid";
-  return note.dueOn < DEMO_TODAY ? "overdue" : "sent";
+  return note.dueOn < TODAY ? "overdue" : "sent";
 }
 
 // ---------- shared checks ----------
@@ -167,7 +169,7 @@ export const activeGrn = (poId: string, receipts: GoodsReceipt[]) =>
 /** Dates on a purchase order: both valid, and delivery not before the order date. */
 export function validateOrderDates(orderDate: string, expectedOn: string, forNewOrder = false): string | null {
   if (!isIsoDate(orderDate)) return "Enter the order date.";
-  if (forNewOrder && orderDate > DEMO_TODAY) return "The order date cannot be in the future.";
+  if (forNewOrder && orderDate > TODAY) return "The order date cannot be in the future.";
   if (!isIsoDate(expectedOn)) return "Enter the expected delivery date.";
   if (expectedOn < orderDate) return "The expected delivery date cannot be before the order date.";
   return null;
@@ -257,8 +259,12 @@ export function validatePerformancePeriod(
 }
 
 /** Value expected for the accepted units at contract prices, and how far an invoice is above (+) or below (-) it, in percent. */
-export function invoiceVariance(po: PurchaseOrder, acceptedQty: number, invoiceAmount: number): { expected: number; pct: number | null } {
+export function invoiceVariance(po: PurchaseOrder, acceptedQty: number, invoiceAmount: number, acceptedByLine?: Record<string, number>): { expected: number; pct: number | null } {
   const ordered = poUnits(po);
-  const expected = ordered > 0 ? round2((poTotal(po) * acceptedQty) / ordered) : 0;
+  const expected = acceptedByLine
+    ? round2(po.lines.reduce((t, l) => t + (acceptedByLine[l.id] ?? 0) * l.unitPrice, 0))
+    : ordered > 0
+      ? round2((poTotal(po) * acceptedQty) / ordered)
+      : 0;
   return { expected, pct: expected > 0 && invoiceAmount > 0 ? ((invoiceAmount - expected) / expected) * 100 : null };
 }

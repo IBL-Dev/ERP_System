@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { DEMO_TODAY, PO_STATUS_META, ROUTES } from "@/common/const";
+import { PO_STATUS_META, ROUTES } from "@/common/const";
 import type { Column, PoLine } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -16,9 +16,9 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Select } from "@/components/ui/Select";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
+import { TODAY } from "../today";
 import { useSupplier } from "../SupplierProvider";
 import { activeGrn, contractStatus, currentContract, isLate, poDisplayStatus, poTotal } from "../utils";
 import { SupplierLink } from "./SupplierLink";
@@ -48,7 +48,7 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
     issueOrder,
     cancelOrder,
   } = useSupplier();
-  const { itemsBySku, movements } = useInventory();
+  const { itemsBySku, movements } = useSupplier();
 
   const [notice, setNotice] = useState<Banner | null>(null);
   const [editingDates, setEditingDates] = useState(false);
@@ -83,29 +83,29 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
 
   const report = (error: string | null, success?: string) => setNotice(error ? { tone: "danger", text: error } : success ? { tone: "success", text: success } : null);
 
-  const saveDates = () => {
-    const error = updateOrderDetails(po.id, { orderDate, expectedOn });
+  const saveDates = async () => {
+    const error = await updateOrderDetails(po.id, { orderDate, expectedOn });
     report(error, "The order dates were updated.");
     if (!error) setEditingDates(false);
   };
 
-  const addLine = () => {
+  const addLine = async () => {
     const n = Number(qty);
-    const error = addOrderLine(po.id, chosenSku, n);
+    const error = await addOrderLine(po.id, chosenSku, n);
     report(error, `${chosenSku} was added to the order.`);
     if (!error) setQty("1");
   };
 
-  const issue = () => report(issueOrder(po.id), `${po.id} was issued. Inventory has been told to expect the goods.`);
+  const issue = async () => report(await issueOrder(po.id), `${po.id} was issued. Inventory has been told to expect the goods.`);
 
-  const confirmCancel = () => {
+  const confirmCancel = async () => {
     setConfirmingCancel(false);
-    report(cancelOrder(po.id), `${po.id} was cancelled.`);
+    report(await cancelOrder(po.id), `${po.id} was cancelled.`);
   };
 
-  const confirmRemove = () => {
+  const confirmRemove = async () => {
     if (!lineToRemove) return;
-    report(removeOrderLine(po.id, lineToRemove.id), `${lineToRemove.sku} was removed from the order.`);
+    report(await removeOrderLine(po.id, lineToRemove.id), `${lineToRemove.sku} was removed from the order.`);
     setLineToRemove(null);
   };
 
@@ -119,7 +119,7 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
       align: "right",
       cell: (l) =>
         isDraft ? (
-          <NumberInput value={l.qty} min={1} label={`Quantity of ${l.sku}`} onCommit={(n) => report(updateOrderLine(po.id, l.id, n))} />
+          <NumberInput value={l.qty} min={1} label={`Quantity of ${l.sku}`} onCommit={async (n) => report(await updateOrderLine(po.id, l.id, n))} />
         ) : (
           l.qty
         ),
@@ -170,7 +170,7 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
         <Panel title="Order dates" titleId="po-dates" className="mb-6">
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             <Field label="Order date" htmlFor="po-edit-date">
-              <Input id="po-edit-date" type="date" max={DEMO_TODAY} value={orderDate} onChange={(e) => setOrderDate(e.target.value)} />
+              <Input id="po-edit-date" type="date" max={TODAY} value={orderDate} onChange={(e) => setOrderDate(e.target.value)} />
             </Field>
             <Field label="Expected delivery date" htmlFor="po-edit-expected">
               <Input id="po-edit-expected" type="date" min={orderDate || undefined} value={expectedOn} onChange={(e) => setExpectedOn(e.target.value)} />

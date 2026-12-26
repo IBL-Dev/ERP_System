@@ -47,14 +47,14 @@ export function ContractsView() {
       .sort((a, b) => a.end.localeCompare(b.end));
   }, [contracts, suppliersById, query, status]);
 
-  const renew = (c: SupplierContract) => {
-    const error = renewContract(c.id);
+  const renew = async (c: SupplierContract) => {
+    const error = await renewContract(c.id);
     setNotice(error ? { tone: "danger", text: error } : { tone: "success", text: `Contract ${c.contractNumber} was renewed for a year.` });
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!toDelete) return;
-    const error = deleteContract(toDelete.id);
+    const error = await deleteContract(toDelete.id);
     setNotice(error ? { tone: "danger", text: error } : { tone: "success", text: `Contract ${toDelete.contractNumber} was deleted.` });
     setToDelete(null);
   };

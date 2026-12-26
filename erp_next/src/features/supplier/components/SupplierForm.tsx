@@ -59,7 +59,7 @@ export function SupplierForm({ supplier, onSaved, onCancel }: Props) {
   const [formError, setFormError] = useState<string | null>(null);
   const text = (key: keyof Values) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [key]: e.target.value }));
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: Errors = {};
     const others = suppliers.filter((s) => s.id !== supplier?.id);
@@ -95,11 +95,13 @@ export function SupplierForm({ supplier, onSaved, onCancel }: Props) {
       rating: Number(v.rating),
     };
     if (supplier) {
-      const error = updateSupplier(supplier.id, input);
+      const error = await updateSupplier(supplier.id, input);
       if (error) return setFormError(error);
       onSaved(supplier.id, `${company} was updated.`);
     } else {
-      onSaved(addSupplier(input), `${company} was created.`);
+      const result = await addSupplier(input);
+      if (!result.ok) return setFormError(result.reason);
+      onSaved(result.id, `${company} was created.`);
     }
   };
 

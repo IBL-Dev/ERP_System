@@ -57,9 +57,9 @@ export function PerformanceView() {
   );
   const supplierFilterOptions = [{ value: "all", label: "All suppliers" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))];
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!toDelete) return;
-    const error = deletePerformance(toDelete.id);
+    const error = await deletePerformance(toDelete.id);
     setNotice(error ? { tone: "danger", text: error } : { tone: "success", text: `Performance record ${toDelete.id} was deleted.` });
     setToDelete(null);
   };

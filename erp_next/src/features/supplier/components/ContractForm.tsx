@@ -6,7 +6,6 @@ import {
   CONTRACT_FILE_EXTENSIONS,
   CONTRACT_FILE_MAX_BYTES,
   DEFAULT_PAYMENT_TERMS_DAYS,
-  DEMO_TODAY,
   PANEL_CLASS,
 } from "@/common/const";
 import type { ContractFile, ContractInput, SupplierContract } from "@/common/type";
@@ -18,6 +17,7 @@ import { ReadOnlyInput } from "@/components/ui/ReadOnlyInput";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/cn";
 import { addDays } from "@/lib/date";
+import { TODAY } from "../today";
 import { useSupplier } from "../SupplierProvider";
 import { formatFileSize, isIsoDate, nextNumber } from "../utils";
 
@@ -48,10 +48,10 @@ export function ContractForm({ contract, onSaved, onCancel }: Props) {
         }
       : {
           supplierId: "",
-          contractNumber: `CN-${DEMO_TODAY.slice(0, 4)}-${String(nextNumber(contracts.map((c) => c.id), 0)).padStart(3, "0")}`,
+          contractNumber: `CN-${TODAY.slice(0, 4)}-${String(nextNumber(contracts.map((c) => c.id), 0)).padStart(3, "0")}`,
           title: "Supply agreement",
-          start: DEMO_TODAY,
-          end: addDays(DEMO_TODAY, 364),
+          start: TODAY,
+          end: addDays(TODAY, 364),
           terms: String(DEFAULT_PAYMENT_TERMS_DAYS),
           notes: "",
         },
@@ -83,7 +83,7 @@ export function ContractForm({ contract, onSaved, onCancel }: Props) {
     setFileInputKey((k) => k + 1);
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: Errors = { file: errors.file };
     const terms = Number(v.terms);
@@ -108,11 +108,11 @@ export function ContractForm({ contract, onSaved, onCancel }: Props) {
       file,
     };
     if (contract) {
-      const error = updateContract(contract.id, input);
+      const error = await updateContract(contract.id, input);
       if (error) return setFormError(error);
       onSaved(contract.id, `Contract ${v.contractNumber.trim()} was updated.`);
     } else {
-      const result = createContract(input);
+      const result = await createContract(input);
       if (!result.ok) return setFormError(result.reason);
       onSaved(result.id, `Contract ${v.contractNumber.trim()} was created.`);
     }

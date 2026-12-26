@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { FINANCE_TEAM, GRN_FILTERS, GRN_STATUS_META, PAYMENT_NOTE_STATUS_META, PO_STATUS_META, ROUTES, WAREHOUSES } from "@/common/const";
+import { FINANCE_TEAM, GRN_FILTERS, GRN_STATUS_META, PAYMENT_NOTE_STATUS_META, PO_STATUS_META, ROUTES } from "@/common/const";
 import type { Column, GoodsReceipt, GrnFilter, PaymentNote, PurchaseOrder } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -15,8 +15,6 @@ import { Select } from "@/components/ui/Select";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useHr } from "@/features/hr/HrProvider";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { useSupplier } from "../SupplierProvider";
@@ -24,13 +22,13 @@ import { isLate, noteDisplayStatus, poDisplayStatus, poUnits, ordersAwaitingGrn 
 import { ReceiptForm } from "./ReceiptForm";
 import { SupplierLink } from "./SupplierLink";
 
-const warehouseName = (id: string) => WAREHOUSES.find((w) => w.id === id)?.name ?? id;
 
 export function ReceiptsView() {
   const router = useRouter();
-  const { orders, receipts, paymentNotes, suppliersById } = useSupplier();
-  const { itemsBySku, movements } = useInventory();
-  const { employeesById } = useHr();
+  const { orders, receipts, paymentNotes, suppliersById, warehouses } = useSupplier();
+  const warehouseName = (id: string) => warehouses.find((w) => w.id === id)?.name ?? id;
+  const { itemsBySku, movements } = useSupplier();
+  const { employeesById } = useSupplier();
   const [form, setForm] = useState<{ poId?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<GrnFilter>("all");

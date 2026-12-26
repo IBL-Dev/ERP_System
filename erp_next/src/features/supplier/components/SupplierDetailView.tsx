@@ -18,7 +18,6 @@ import { Select } from "@/components/ui/Select";
 import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
@@ -33,7 +32,7 @@ type PriceRow = { sku: string; price: number };
 export function SupplierDetailView({ id }: { id: string }) {
   const router = useRouter();
   const { suppliersById, contracts, orders, deliveries, setSupplierStatus, setContractPrice, renewContract, deleteSupplier } = useSupplier();
-  const { items, itemsBySku, movements } = useInventory();
+  const { items, itemsBySku, movements } = useSupplier();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
@@ -91,8 +90,8 @@ export function SupplierDetailView({ id }: { id: string }) {
     { key: "status", header: "Status", cell: (o) => <StatusBadge meta={PO_STATUS_META[poDisplayStatus(o, movements)]} />, sortValue: (o) => poDisplayStatus(o, movements) },
   ];
 
-  const confirmDelete = () => {
-    const error = deleteSupplier(id);
+  const confirmDelete = async () => {
+    const error = await deleteSupplier(id);
     setConfirmingDelete(false);
     if (error) setNotice({ tone: "danger", text: error });
     else router.push(ROUTES.supplier.suppliers);
@@ -170,8 +169,8 @@ export function SupplierDetailView({ id }: { id: string }) {
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => {
-                  const error = renewContract(contract.id);
+                onClick={async () => {
+                  const error = await renewContract(contract.id);
                   setNotice(error ? { tone: "danger", text: error } : { tone: "success", text: "The contract was renewed for a year." });
                 }}
               >

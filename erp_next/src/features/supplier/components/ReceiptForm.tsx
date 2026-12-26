@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { DEMO_TODAY, GRN_STATUS_META, PANEL_CLASS, PRICE_TOLERANCE_PCT, WAREHOUSES } from "@/common/const";
+import { GRN_STATUS_META, PANEL_CLASS, PRICE_TOLERANCE_PCT } from "@/common/const";
 import type { GoodsReceipt } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -10,10 +10,9 @@ import { Notice } from "@/components/ui/Notice";
 import { ReadOnlyInput } from "@/components/ui/ReadOnlyInput";
 import { Select } from "@/components/ui/Select";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useHr } from "@/features/hr/HrProvider";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/format";
+import { TODAY } from "../today";
 import { useSupplier } from "../SupplierProvider";
 import { invoiceVariance, ordersAwaitingGrn, poTotal, poUnits } from "../utils";
 
@@ -28,19 +27,21 @@ type Props = {
 
 /** Create and edit form for a goods receipt (GRN). Ids, numbers, supplier and status are system-controlled and read-only. */
 export function ReceiptForm({ receipt, poId: initialPoId, onSaved, onCancel }: Props) {
-  const { orders, receipts, ordersById, suppliersById, meId, createReceipt, updateReceipt } = useSupplier();
-  const { movements } = useInventory();
-  const { employees } = useHr();
+  const { orders, receipts, ordersById, suppliersById, meId, createReceipt, updateReceipt, movements, employees, warehouses } = useSupplier();
 
   const eligible = receipt ? [] : ordersAwaitingGrn(orders, movements, receipts);
   const [poId, setPoId] = useState(receipt?.poId ?? initialPoId ?? "");
   const po = ordersById[poId];
 
-  const [warehouseId, setWarehouseId] = useState(receipt?.warehouseId ?? WAREHOUSES[0].id);
-  const [receivedOn, setReceivedOn] = useState<string>(receipt?.receivedOn ?? DEMO_TODAY);
+  const [warehouseId, setWarehouseId] = useState(receipt?.warehouseId ?? warehouses.find((w) => w.isActive)?.id ?? "");
+  const [receivedOn, setReceivedOn] = useState<string>(receipt?.receivedOn ?? TODAY);
   const [receivedById, setReceivedById] = useState(receipt?.receivedById ?? meId);
   const [accepted, setAccepted] = useState(receipt ? String(receipt.acceptedQty) : po ? String(poUnits(po)) : "");
   const [invoice, setInvoice] = useState(receipt ? String(receipt.invoiceAmount) : po ? String(poTotal(po)) : "");
+  // With several items each accepted quantity is entered on its own, so stock goes to the right product.
+  const [byLine, setByLine] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(receipt?.acceptedByLine ?? {}).map(([id, qty]) => [id, String(qty)])),
+  );
   const [errors, setErrors] = useState<Partial<Record<"poId" | "receivedOn" | "accepted" | "invoice", string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -48,43 +49,47 @@ export function ReceiptForm({ receipt, poId: initialPoId, onSaved, onCancel }: P
     setPoId(id);
     const next = ordersById[id];
     setAccepted(next ? String(poUnits(next)) : "");
+    setByLine({});
     setInvoice(next ? String(poTotal(next)) : "");
   };
 
   const ordered = po ? poUnits(po) : 0;
-  const acceptedQty = Number(accepted);
+  const manyLines = po !== undefined && po.lines.length > 1;
+  const lines = manyLines ? po.lines.map((l) => ({ lineId: l.id, sku: l.sku, max: l.qty, text: byLine[l.id] ?? String(l.qty) })) : [];
+  const linesValid = lines.every((l) => l.text.trim() !== "" && Number.isInteger(Number(l.text)) && Number(l.text) >= 0 && Number(l.text) <= l.max);
+  const acceptedQty = manyLines ? lines.reduce((t, l) => t + Number(l.text), 0) : Number(accepted);
   const invoiceAmount = Number(invoice);
-  const validQty = accepted.trim() !== "" && Number.isInteger(acceptedQty) && acceptedQty >= 0 && acceptedQty <= ordered;
-  const variance = po && validQty ? invoiceVariance(po, acceptedQty, invoiceAmount) : null;
+  const validQty = manyLines ? linesValid : accepted.trim() !== "" && Number.isInteger(acceptedQty) && acceptedQty >= 0 && acceptedQty <= ordered;
+  const variance = po && validQty ? invoiceVariance(po, acceptedQty, invoiceAmount, manyLines ? Object.fromEntries(lines.map((l) => [l.lineId, Number(l.text)])) : undefined) : null;
 
   const poOptions = [
     { value: "", label: eligible.length ? "Select a purchase order" : "No orders are waiting for a receipt" },
     ...eligible.map((o) => ({ value: o.id, label: `${o.id} – ${suppliersById[o.supplierId]?.name ?? o.supplierId}` })),
   ];
-  const warehouseOptions = WAREHOUSES.map((w) => ({ value: w.id, label: `${w.id} – ${w.name}` }));
-  const people = employees.filter((e) => e.status !== "terminated" || e.id === receivedById);
+  const warehouseOptions = warehouses.filter((w) => w.isActive || w.id === warehouseId).map((w) => ({ value: w.id, label: `${w.id} – ${w.name}` }));
+  const people = employees;
   const personOptions = people.map((e) => ({ value: e.id, label: `${e.id} – ${e.firstName} ${e.lastName}` }));
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     if (!po) found.poId = "Choose the purchase order.";
     if (!receivedOn) found.receivedOn = "Enter the received date.";
-    else if (receivedOn > DEMO_TODAY) found.receivedOn = "The received date cannot be in the future.";
+    else if (receivedOn > TODAY) found.receivedOn = "The received date cannot be in the future.";
     else if (po && receivedOn < po.createdOn) found.receivedOn = "The goods cannot be received before the order date.";
-    if (po && !validQty) found.accepted = `Accepted units must be a whole number from 0 to ${ordered}.`;
+    if (po && !validQty) found.accepted = manyLines ? "Each accepted quantity must be a whole number up to the quantity ordered." : `Accepted units must be a whole number from 0 to ${ordered}.`;
     if (!Number.isFinite(invoiceAmount) || invoiceAmount <= 0) found.invoice = "Enter the supplier invoice amount.";
     setErrors(found);
     setFormError(null);
     if (Object.keys(found).length || !po) return;
 
-    const input = { poId: po.id, warehouseId, receivedOn, receivedById, acceptedQty, invoiceAmount };
+    const input = { poId: po.id, warehouseId, receivedOn, receivedById, acceptedQty, invoiceAmount, lines: manyLines ? lines.map((l) => ({ lineId: l.lineId, qty: Number(l.text) })) : undefined };
     if (receipt) {
-      const error = updateReceipt(receipt.id, input);
+      const error = await updateReceipt(receipt.id, input);
       if (error) return setFormError(error);
       onSaved(receipt.id, `${receipt.grnNumber} was updated.`);
     } else {
-      const result = createReceipt(input);
+      const result = await createReceipt(input);
       if (!result.ok) return setFormError(result.reason);
       onSaved(result.id, "The goods receipt was created. Confirm it to send the payment note to Finance.");
     }
@@ -116,18 +121,23 @@ export function ReceiptForm({ receipt, poId: initialPoId, onSaved, onCancel }: P
           <Select id="grn-warehouse" value={warehouseId} options={warehouseOptions} onChange={setWarehouseId} />
         </Field>
         <Field label="Received date" htmlFor="grn-date" error={errors.receivedOn}>
-          <Input id="grn-date" type="date" max={DEMO_TODAY} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} invalid={Boolean(errors.receivedOn)} />
+          <Input id="grn-date" type="date" max={TODAY} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} invalid={Boolean(errors.receivedOn)} />
         </Field>
         <Field label="Received by" htmlFor="grn-by">
           <Select id="grn-by" value={receivedById} options={personOptions} onChange={setReceivedById} />
         </Field>
         <div />
         <Field label="Units accepted" htmlFor="grn-accepted" error={errors.accepted} hint={po ? `Ordered: ${ordered}. Fewer than ordered lowers order accuracy.` : undefined}>
-          <Input id="grn-accepted" type="number" min={0} max={ordered || undefined} step={1} value={accepted} onChange={(e) => setAccepted(e.target.value)} invalid={Boolean(errors.accepted)} className="tabular-nums" />
+          <Input id="grn-accepted" type="number" min={0} max={ordered || undefined} step={1} value={manyLines ? String(acceptedQty) : accepted} readOnly={manyLines} onChange={(e) => setAccepted(e.target.value)} invalid={Boolean(errors.accepted)} className="tabular-nums" />
         </Field>
         <Field label="Supplier invoice amount" htmlFor="grn-invoice" error={errors.invoice} hint={variance ? `Expected ${formatMoney(variance.expected)} at contract prices.` : undefined}>
           <Input id="grn-invoice" type="number" min={0} step={0.01} value={invoice} onChange={(e) => setInvoice(e.target.value)} invalid={Boolean(errors.invoice)} className="tabular-nums" />
         </Field>
+        {lines.map((l) => (
+          <Field key={l.lineId} label={`Accepted: ${l.sku}`} htmlFor={`grn-line-${l.lineId}`} hint={`Ordered: ${l.max}.`}>
+            <Input id={`grn-line-${l.lineId}`} type="number" min={0} max={l.max} step={1} value={l.text} onChange={(e) => setByLine({ ...byLine, [l.lineId]: e.target.value })} className="tabular-nums" />
+          </Field>
+        ))}
         <div aria-live="polite" className="self-end pb-2 text-sm">
           {variance?.pct == null ? null : variance.pct > PRICE_TOLERANCE_PCT ? (
             <StatusBadge tone="danger">Invoice is {variance.pct.toFixed(1)}% above the contract price</StatusBadge>
