@@ -9,18 +9,16 @@ import { StatTile } from "@/components/ui/StatTile";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { linesTotal } from "@/lib/pricing";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { useSales } from "../SalesProvider";
-import { fulfillmentOf, invoiceBalance, invoiceDisplayStatus } from "../utils";
+import { isToShip, invoiceBalance, invoiceDisplayStatus } from "../utils";
 import { CustomerLink } from "./CustomerLink";
 
 export function OverviewView() {
   const { customers, quotes, orders, invoices, handoffs } = useSales();
-  const { movements } = useInventory();
 
   const openQuotes = quotes.filter((q) => q.status === "draft" || q.status === "sent").length;
   const approved = quotes.filter((q) => q.status === "approved");
-  const toShip = orders.filter((o) => fulfillmentOf(o, movements) !== "shipped").length;
+  const toShip = orders.filter(isToShip).length;
   const overdue = invoices.filter((i) => invoiceDisplayStatus(i) === "overdue").reduce((t, i) => t + invoiceBalance(i), 0);
 
   return (

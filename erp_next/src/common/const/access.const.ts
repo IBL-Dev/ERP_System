@@ -21,7 +21,7 @@ export const SUPER_ADMIN_ONLY_PREFIXES: readonly string[] = [
 ];
 
 /** Route prefixes the HR roles cannot open: the backend allows only Admin and Super Admin there. */
-export const NON_HR_PREFIXES: readonly string[] = [ROUTES.supplier.overview];
+export const NON_HR_PREFIXES: readonly string[] = [ROUTES.supplier.overview, ROUTES.sales.overview];
 
 export const NO_ACCESS_COPY = {
   title: "No access",

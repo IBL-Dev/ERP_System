@@ -26,13 +26,11 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { linesTotal } from "@/lib/pricing";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { useSales } from "../SalesProvider";
-import { fulfillmentOf, invoiceBalance, invoiceDisplayStatus } from "../utils";
+import { invoiceBalance, invoiceDisplayStatus } from "../utils";
 
 export function CustomerDetailView({ id }: { id: string }) {
   const { customersById, orders, quotes, invoices, communications, logCommunication } = useSales();
-  const { movements } = useInventory();
   const [type, setType] = useState<CommunicationType>("call");
   const [summary, setSummary] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -54,22 +52,21 @@ export function CustomerDetailView({ id }: { id: string }) {
   const myInvoices = invoices.filter((i) => i.customerId === id);
   const log = communications.filter((c) => c.customerId === id);
 
-  const lifetime = myOrders.reduce((t, o) => t + linesTotal(o.lines), 0);
+  const lifetime = myOrders.filter((o) => o.status !== "cancelled").reduce((t, o) => t + linesTotal(o.lines), 0);
   const owed = myInvoices.filter((i) => i.status === "issued").reduce((t, i) => t + invoiceBalance(i), 0);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!summary.trim()) return setError("Write a short summary.");
     setError(null);
-    logCommunication(id, type, summary.trim());
-    setSummary("");
+    if (await logCommunication(id, type, summary.trim())) setSummary("");
   };
 
   const orderColumns: Column<SalesOrder>[] = [
     { key: "id", header: "Order", cell: (o) => <span className="font-medium">{o.id}</span> },
     { key: "placed", header: "Placed", cell: (o) => formatDate(o.placedOn) },
     { key: "total", header: "Total", align: "right", cell: (o) => formatMoney(linesTotal(o.lines)) },
-    { key: "fulfillment", header: "Fulfillment", cell: (o) => <StatusBadge meta={FULFILLMENT_META[fulfillmentOf(o, movements)]} /> },
+    { key: "fulfillment", header: "Fulfillment", cell: (o) => <StatusBadge meta={FULFILLMENT_META[o.status]} /> },
     {
       key: "billing",
       header: "Billing",

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FULFILLMENT_META, FULFILLMENT_STAGES, ROUTES } from "@/common/const";
 import type { Column, HandoffNotice } from "@/common/type";
+import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -10,18 +11,15 @@ import { StatGrid } from "@/components/ui/StatGrid";
 import { StatTile } from "@/components/ui/StatTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDate } from "@/lib/date";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { useSales } from "../SalesProvider";
-import { fulfillmentOf } from "../utils";
 import { CustomerLink } from "./CustomerLink";
 
 export function FulfillmentView() {
-  const { handoffs, ordersById } = useSales();
-  const { movements } = useInventory();
+  const { handoffs, ordersById, setOrderStatus } = useSales();
 
   const stageOf = (notice: HandoffNotice) => {
     const order = ordersById[notice.orderId];
-    return order ? fulfillmentOf(order, movements) : "open";
+    return order?.status ?? "open";
   };
   const count = (stage: (typeof FULFILLMENT_STAGES)[number]) => handoffs.filter((h) => stageOf(h) === stage).length;
 
@@ -44,6 +42,11 @@ export function FulfillmentView() {
               value={((step + 1) / FULFILLMENT_STAGES.length) * 100}
               tone={stage === "shipped" ? "success" : "info"}
             />
+            {step >= 0 && step < FULFILLMENT_STAGES.length - 1 && (
+              <Button size="sm" variant="secondary" onClick={() => setOrderStatus(h.orderId, FULFILLMENT_STAGES[step + 1])}>
+                Mark {FULFILLMENT_STAGES[step + 1]}
+              </Button>
+            )}
           </div>
         );
       },
@@ -55,7 +58,7 @@ export function FulfillmentView() {
       <PageHeader
         title="Fulfillment handoff"
         code="SAL04"
-        description="The moment an order is placed, the Inventory team is notified and the stock is reserved. This log follows each order until it ships."
+        description="The moment an order is placed, the Inventory team is notified and the stock is committed. Marking an order shipped takes the stock out of Inventory."
         actions={
           <Link href={ROUTES.inventory.movements} className="text-sm text-accent hover:underline">
             Open Goods flow in Inventory

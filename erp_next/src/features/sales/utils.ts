@@ -1,14 +1,11 @@
-import { DEMO_TODAY, FULFILLMENT_STAGES } from "@/common/const";
 import type {
   AvailabilityLine,
-  FulfillmentStage,
   Invoice,
   InvoiceDisplayStatus,
   ItemsBySku,
-  Movement,
   QuoteLine,
-  SalesOrder,
 } from "@/common/type";
+import { todayIso } from "@/lib/date";
 
 /** Checks quote/order lines against live stock. Lines for the same SKU are added together. */
 export function checkAvailability(lines: QuoteLine[], itemsBySku: ItemsBySku): AvailabilityLine[] {
@@ -29,21 +26,13 @@ export function checkAvailability(lines: QuoteLine[], itemsBySku: ItemsBySku): A
   });
 }
 
-/** Where an order is in Inventory: the furthest-behind document decides. */
-export function fulfillmentOf(order: SalesOrder, movements: Movement[]): FulfillmentStage {
-  const ranks = order.movementIds
-    .map((id) => movements.find((m) => m.id === id)?.stage)
-    .map((stage) => FULFILLMENT_STAGES.indexOf(stage as FulfillmentStage))
-    .filter((rank) => rank >= 0);
-  return FULFILLMENT_STAGES[ranks.length ? Math.min(...ranks) : 0];
-}
+/** Orders that still have to leave the warehouse. */
+export const isToShip = (o: { status: string }) => o.status !== "shipped" && o.status !== "cancelled";
 
 export const invoiceBalance = (inv: Invoice) => Math.max(0, inv.amount - inv.paidAmount);
 
 export function invoiceDisplayStatus(inv: Invoice): InvoiceDisplayStatus {
   if (inv.status === "paid") return "paid";
   if (inv.status === "requested") return "requested";
-  return inv.dueOn && inv.dueOn < DEMO_TODAY ? "overdue" : "issued";
+  return inv.dueOn && inv.dueOn < todayIso() ? "overdue" : "issued";
 }
-
-export { nextNumber } from "@/lib/ids";

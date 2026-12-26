@@ -25,13 +25,19 @@ type FormValues = { name: string; contact: string; email: string; phone: string;
 const EMPTY: FormValues = { name: "", contact: "", email: "", phone: "", tier: "standard", terms: "30" };
 
 function AddCustomerForm({ onCancel }: { onCancel: () => void }) {
-  const { addCustomer } = useSales();
+  const { addCustomer, priceRules } = useSales();
   const router = useRouter();
   const [v, setV] = useState<FormValues>(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const text = (key: keyof FormValues) => (e: React.ChangeEvent<HTMLInputElement>) => setV((p) => ({ ...p, [key]: e.target.value }));
 
-  const submit = (e: FormEvent) => {
+  // Show each tier's current discount, as set on the pricing screen.
+  const tierOptions = TIER_OPTIONS.map((o) => {
+    const rule = priceRules.find((r) => r.ruleType === "tier_discount" && r.status === "active" && r.customerTier === o.value && !r.productId && !r.customerId);
+    return { ...o, label: rule?.discountPercentage != null ? `${o.label} (${rule.discountPercentage}% discount)` : o.label };
+  });
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
     if (!v.name.trim()) found.name = "Enter the company name.";
@@ -41,15 +47,15 @@ function AddCustomerForm({ onCancel }: { onCancel: () => void }) {
     setErrors(found);
     if (Object.keys(found).length) return;
 
-    const id = addCustomer({
+    const id = await addCustomer({
       name: v.name.trim(),
       contact: v.contact.trim(),
-      email: v.email.trim() || "-",
-      phone: v.phone.trim() || "-",
+      email: v.email.trim(),
+      phone: v.phone.trim(),
       tier: v.tier,
       paymentTermsDays: terms,
     });
-    router.push(ROUTES.sales.customer(id));
+    if (id) router.push(ROUTES.sales.customer(id));
   };
 
   return (
@@ -69,7 +75,7 @@ function AddCustomerForm({ onCancel }: { onCancel: () => void }) {
           <Input id="cust-phone" value={v.phone} onChange={text("phone")} />
         </Field>
         <Field label="Tier" htmlFor="cust-tier">
-          <Select id="cust-tier" value={v.tier} options={TIER_OPTIONS} onChange={(tier) => setV((p) => ({ ...p, tier }))} />
+          <Select id="cust-tier" value={v.tier} options={tierOptions} onChange={(tier) => setV((p) => ({ ...p, tier }))} />
         </Field>
         <Field label="Payment terms (days)" htmlFor="cust-terms" error={errors.terms}>
           <Input id="cust-terms" type="number" min={0} step={1} value={v.terms} onChange={text("terms")} invalid={Boolean(errors.terms)} className="tabular-nums" />
@@ -92,7 +98,7 @@ export function CustomersView() {
   const stats = useMemo(() => {
     const map: Record<string, { orders: number; value: number; owed: number }> = {};
     for (const c of customers) map[c.id] = { orders: 0, value: 0, owed: 0 };
-    for (const o of orders) if (map[o.customerId]) { map[o.customerId].orders += 1; map[o.customerId].value += linesTotal(o.lines); }
+    for (const o of orders) if (map[o.customerId] && o.status !== "cancelled") { map[o.customerId].orders += 1; map[o.customerId].value += linesTotal(o.lines); }
     for (const i of invoices) if (map[i.customerId] && i.status === "issued") map[i.customerId].owed += invoiceBalance(i);
     return map;
   }, [customers, orders, invoices]);

@@ -46,6 +46,7 @@ export const ROUTES = {
     quote: (id: string) => `/sales/quotes/${id}`,
     pricing: "/sales/pricing",
     orders: "/sales/orders",
+    newOrder: "/sales/orders/new",
     fulfillment: "/sales/fulfillment",
     customers: "/sales/customers",
     customer: (id: string) => `/sales/customers/${id}`,

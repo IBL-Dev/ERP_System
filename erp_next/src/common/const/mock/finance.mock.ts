@@ -10,7 +10,6 @@ import type {
   Receipt,
 } from "../../type";
 import { ACCOUNT_CODES } from "../finance.const";
-import { INITIAL_STATE as SALES } from "./sales.mock";
 
 // Mock data. Replace with an API service later; the rest of the feature only reads FinanceState.
 
@@ -134,17 +133,8 @@ const JOURNAL: JournalEntry[] = [
   },
 ];
 
-// ---------- receipts: one per payment Sales already holds ----------
-const RECEIPTS: Receipt[] = SALES.invoices
-  .flatMap((inv) => inv.payments.map((p) => ({ inv, p })))
-  .map(({ inv, p }, i) => ({
-    id: `RC-${6001 + i}`,
-    invoiceId: inv.id,
-    customerId: inv.customerId,
-    amount: p.amount,
-    receivedOn: p.date,
-    method: "bank-transfer" as const,
-  }));
+// Sales invoices and their payments now live in the database, so there are no sample customer receipts.
+const RECEIPTS: Receipt[] = [];
 
 // ---------- budgets ----------
 const budget = (

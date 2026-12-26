@@ -6,7 +6,6 @@ import type {
   InvoiceDisplayStatus,
   InvoiceFilter,
   OrderFilter,
-  PriceBreak,
   QuoteFilter,
   QuoteStatus,
   SelectOption,
@@ -18,31 +17,11 @@ export const FULFILLMENT_TEAM = "Inventory";
 
 export const QUOTE_VALIDITY_DAYS = 30;
 
-// ---------- pricing rules (sample values) ----------
-/** Quantity price breaks per SKU, lowest quantity first. TODO: load from a price-list API. */
-export const PRICE_LIST: Record<string, readonly PriceBreak[]> = {
-  "BC-2000": [{ minQty: 1, unitPrice: 129 }, { minQty: 10, unitPrice: 119 }, { minQty: 50, unitPrice: 109 }],
-  "LP-1400": [{ minQty: 1, unitPrice: 899 }, { minQty: 5, unitPrice: 859 }, { minQty: 20, unitPrice: 819 }],
-  "LB-100": [{ minQty: 1, unitPrice: 6.5 }, { minQty: 100, unitPrice: 5.9 }, { minQty: 500, unitPrice: 5.2 }],
-  "CT-4030": [{ minQty: 1, unitPrice: 1.2 }, { minQty: 500, unitPrice: 1.05 }, { minQty: 2000, unitPrice: 0.92 }],
-  "WF-500": [{ minQty: 1, unitPrice: 14 }, { minQty: 20, unitPrice: 12.5 }, { minQty: 60, unitPrice: 11 }],
-  "HS-500": [{ minQty: 1, unitPrice: 4.5 }, { minQty: 100, unitPrice: 3.9 }, { minQty: 300, unitPrice: 3.4 }],
-  "PB-24": [{ minQty: 1, unitPrice: 32 }, { minQty: 40, unitPrice: 29 }, { minQty: 120, unitPrice: 26 }],
-  "SG-L": [{ minQty: 1, unitPrice: 3.2 }, { minQty: 200, unitPrice: 2.8 }, { minQty: 400, unitPrice: 2.5 }],
-  "FL-48": [{ minQty: 1, unitPrice: 640 }, { minQty: 2, unitPrice: 610 }, { minQty: 5, unitPrice: 580 }],
-};
-
 export const TIER_LABEL: Record<CustomerTier, string> = { standard: "Standard", silver: "Silver", gold: "Gold" };
-
-/** Extra discount on top of the quantity price, by customer tier. */
-export const TIER_DISCOUNT_PCT: Record<CustomerTier, number> = { standard: 0, silver: 5, gold: 10 };
 
 const TIERS = Object.keys(TIER_LABEL) as CustomerTier[];
 
-export const TIER_OPTIONS: readonly SelectOption<CustomerTier>[] = TIERS.map((value) => ({
-  value,
-  label: `${TIER_LABEL[value]} (${TIER_DISCOUNT_PCT[value]}% discount)`,
-}));
+export const TIER_OPTIONS: readonly SelectOption<CustomerTier>[] = TIERS.map((value) => ({ value, label: TIER_LABEL[value] }));
 
 export const TIER_FILTERS: readonly SelectOption<CustomerTierFilter>[] = [
   { value: "all", label: "All tiers" },
@@ -75,6 +54,7 @@ export const FULFILLMENT_META: Record<FulfillmentStage, ToneMeta> = {
   picked: { label: "Picked", tone: "info" },
   packed: { label: "Packed", tone: "info" },
   shipped: { label: "Shipped", tone: "success" },
+  cancelled: { label: "Cancelled", tone: "danger" },
 };
 
 export const ORDER_FILTERS: readonly SelectOption<OrderFilter>[] = [

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { QUOTE_STATUS_META, ROUTES, TIER_LABEL } from "@/common/const";
 import type { AvailabilityLine, Column, QuoteLine } from "@/common/type";
 import { Button } from "@/components/ui/Button";
@@ -15,16 +14,13 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDate } from "@/lib/date";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { lineTotal, linesSubtotal, linesTotal } from "@/lib/pricing";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { useSales } from "../SalesProvider";
 import { checkAvailability } from "../utils";
 import { CustomerLink } from "./CustomerLink";
 
 export function QuoteDetailView({ id }: { id: string }) {
   const router = useRouter();
-  const { quotesById, customersById, sendQuote, decideQuote, convertQuote } = useSales();
-  const { itemsBySku } = useInventory();
-  const [error, setError] = useState<string | null>(null);
+  const { quotesById, customersById, itemsBySku, sendQuote, decideQuote, convertQuote } = useSales();
 
   const quote = quotesById[id];
   if (!quote) {
@@ -45,14 +41,8 @@ export function QuoteDetailView({ id }: { id: string }) {
   const subtotal = linesSubtotal(quote.lines);
   const total = linesTotal(quote.lines);
 
-  const place = () => {
-    const result = convertQuote(quote.id);
-    if (result.ok) return router.push(ROUTES.sales.orders);
-    setError(
-      result.reason === "stock"
-        ? "There is not enough stock to place this order right now."
-        : "Only an approved quote can be converted to an order.",
-    );
+  const place = async () => {
+    if (await convertQuote(quote.id)) router.push(ROUTES.sales.orders);
   };
 
   const columns: Column<QuoteLine>[] = [
@@ -68,7 +58,7 @@ export function QuoteDetailView({ id }: { id: string }) {
     },
     { key: "qty", header: "Qty", align: "right", cell: (l) => formatNumber(l.qty) },
     { key: "price", header: "Unit price", align: "right", cell: (l) => formatMoney(l.unitPrice) },
-    { key: "disc", header: "Tier discount", align: "right", cell: (l) => `${l.discountPct}%` },
+    { key: "disc", header: "Discount", align: "right", cell: (l) => `${l.discountPct}%` },
     { key: "total", header: "Line total", align: "right", cell: (l) => <strong>{formatMoney(lineTotal(l))}</strong> },
     {
       key: "stock",
@@ -113,7 +103,6 @@ export function QuoteDetailView({ id }: { id: string }) {
         }
       />
 
-      <Notice tone="danger">{error}</Notice>
       <Notice tone="warning">
         {quote.status === "approved" && shortages.length > 0 &&
           `This order cannot be placed yet: ${shortages
@@ -133,7 +122,7 @@ export function QuoteDetailView({ id }: { id: string }) {
                 ["Created", formatDate(quote.createdOn)],
                 ["Valid until", formatDate(quote.validUntil)],
                 ["Subtotal", formatMoney(subtotal)],
-                ["Tier discount", `-${formatMoney(subtotal - total)}`],
+                ["Discount", `-${formatMoney(subtotal - total)}`],
                 ["Total", <strong key="t">{formatMoney(total)}</strong>],
                 [
                   "Sales order",

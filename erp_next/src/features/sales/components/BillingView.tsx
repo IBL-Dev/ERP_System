@@ -15,17 +15,15 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { linesTotal } from "@/lib/pricing";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { useSales } from "../SalesProvider";
-import { fulfillmentOf, invoiceBalance, invoiceDisplayStatus } from "../utils";
+import { invoiceBalance, invoiceDisplayStatus } from "../utils";
 import { CustomerLink } from "./CustomerLink";
 
 export function BillingView() {
   const { orders, invoices, signalFinance } = useSales();
-  const { movements } = useInventory();
   const [filter, setFilter] = useState<InvoiceFilter>("all");
 
-  const readyToInvoice = orders.filter((o) => !o.invoiceId && fulfillmentOf(o, movements) === "shipped");
+  const readyToInvoice = orders.filter((o) => !o.invoiceId && o.status === "shipped");
 
   const rows = useMemo(() => invoices.filter((i) => filter === "all" || invoiceDisplayStatus(i) === filter), [invoices, filter]);
 

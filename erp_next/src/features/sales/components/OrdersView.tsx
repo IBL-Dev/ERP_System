@@ -1,8 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { FULFILLMENT_META, INVOICE_STATUS_META, ORDER_FILTERS } from "@/common/const";
+import { FULFILLMENT_META, INVOICE_STATUS_META, ORDER_FILTERS, ROUTES } from "@/common/const";
 import type { Column, OrderFilter, SalesOrder } from "@/common/type";
+import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { FilterBar } from "@/components/ui/FilterBar";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -13,27 +15,25 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDate } from "@/lib/date";
 import { formatMoney } from "@/lib/format";
 import { linesTotal } from "@/lib/pricing";
-import { useInventory } from "@/features/inventory/InventoryProvider";
 import { useSales } from "../SalesProvider";
-import { fulfillmentOf, invoiceDisplayStatus } from "../utils";
+import { isToShip, invoiceDisplayStatus } from "../utils";
 import { CustomerLink } from "./CustomerLink";
 
 export function OrdersView() {
-  const { orders, invoices } = useSales();
-  const { movements } = useInventory();
+  const router = useRouter();
+  const { orders, invoices, setOrderStatus } = useSales();
   const [filter, setFilter] = useState<OrderFilter>("all");
 
   const rows = useMemo(
     () =>
       orders.filter((o) => {
-        const shipped = fulfillmentOf(o, movements) === "shipped";
-        return filter === "all" || (filter === "shipped" ? shipped : !shipped);
+        return filter === "all" || (filter === "shipped" ? o.status === "shipped" : isToShip(o));
       }),
-    [orders, movements, filter],
+    [orders, filter],
   );
 
-  const toShip = orders.filter((o) => fulfillmentOf(o, movements) !== "shipped").length;
-  const value = orders.reduce((t, o) => t + linesTotal(o.lines), 0);
+  const toShip = orders.filter(isToShip).length;
+  const value = orders.filter((o) => o.status !== "cancelled").reduce((t, o) => t + linesTotal(o.lines), 0);
 
   const columns: Column<SalesOrder>[] = [
     { key: "id", header: "Order", cell: (o) => <span className="font-medium">{o.id}</span> },
@@ -42,7 +42,7 @@ export function OrdersView() {
     { key: "placed", header: "Placed", cell: (o) => formatDate(o.placedOn) },
     { key: "units", header: "Units", align: "right", cell: (o) => o.lines.reduce((t, l) => t + l.qty, 0) },
     { key: "total", header: "Total", align: "right", cell: (o) => formatMoney(linesTotal(o.lines)) },
-    { key: "fulfillment", header: "Fulfillment", cell: (o) => <StatusBadge meta={FULFILLMENT_META[fulfillmentOf(o, movements)]} /> },
+    { key: "fulfillment", header: "Fulfillment", cell: (o) => <StatusBadge meta={FULFILLMENT_META[o.status]} /> },
     {
       key: "billing",
       header: "Billing",
@@ -51,6 +51,18 @@ export function OrdersView() {
         return invoice ? <StatusBadge meta={INVOICE_STATUS_META[invoiceDisplayStatus(invoice)]} /> : <span className="text-ink-muted">Not invoiced</span>;
       },
     },
+    {
+      key: "action",
+      header: "Action",
+      cell: (o) =>
+        isToShip(o) ? (
+          <Button size="sm" variant="danger" onClick={() => setOrderStatus(o.id, "cancelled")}>
+            Cancel
+          </Button>
+        ) : (
+          "-"
+        ),
+    },
   ];
 
   return (
@@ -58,7 +70,8 @@ export function OrdersView() {
       <PageHeader
         title="Sales orders"
         code="SAL03"
-        description="Orders are created from approved quotes. Placing an order checks live stock, reserves it and notifies the Inventory team."
+        actions={<Button onClick={() => router.push(ROUTES.sales.newOrder)}>New sales order</Button>}
+        description="Create an order here or from an approved quote. Placing an order checks live stock, commits it and notifies the Inventory team."
       />
 
       <StatGrid columns={3}>
@@ -72,7 +85,7 @@ export function OrdersView() {
       </FilterBar>
 
       <DataTable caption="Sales orders" columns={columns} rows={rows} rowKey={(o) => o.id} empty="No orders for this selection." />
-      <p className="mt-3 text-xs text-ink-muted">To place an order, open an approved quote under Quotes and choose Place sales order.</p>
+      <p className="mt-3 text-xs text-ink-muted">You can also open an approved quote under Quotes and choose Place sales order.</p>
     </>
   );
 }

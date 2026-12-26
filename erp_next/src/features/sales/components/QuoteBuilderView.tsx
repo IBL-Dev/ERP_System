@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { PRICE_LIST, ROUTES, TIER_DISCOUNT_PCT, TIER_LABEL } from "@/common/const";
+import { useEffect, useState } from "react";
+import { ROUTES, TIER_LABEL } from "@/common/const";
 import type { Column, QuoteLine } from "@/common/type";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -15,37 +15,60 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { Select } from "@/components/ui/Select";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { todayIso } from "@/lib/date";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { buildQuoteLine, lineTotal, linesSubtotal, linesTotal, priceBreakFor } from "@/lib/pricing";
-import { useInventory } from "@/features/inventory/InventoryProvider";
+import { lineTotal, linesSubtotal, linesTotal } from "@/lib/pricing";
 import { useSales } from "../SalesProvider";
 import { checkAvailability } from "../utils";
 
 type Draft = { sku: string; qty: number };
 
-export function QuoteBuilderView() {
+/** Builds a quote, or with mode="order" a sales order placed directly. Both are priced by the server. */
+export function QuoteBuilderView({ mode = "quote" }: { mode?: "quote" | "order" }) {
+  const isOrder = mode === "order";
   const router = useRouter();
-  const { customers, customersById, createQuote } = useSales();
-  const { items, itemsBySku } = useInventory();
+  const { customers, customersById, products, itemsBySku, priceRules, createQuote, createOrder, previewQuote } = useSales();
 
-  const sellable = items.filter((i) => PRICE_LIST[i.sku]);
-  const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
+  // Only products with an active quantity price can be quoted.
+  const sellable = products.filter((p) => priceRules.some((r) => r.ruleType === "quantity_price" && r.status === "active" && r.productId === p.id));
+  const [pickedCustomer, setCustomerId] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [sku, setSku] = useState(sellable[0]?.sku ?? "");
+  const [pickedSku, setSku] = useState("");
+  const [deliveryDate, setDeliveryDate] = useState("");
+  // Next keeps this page's state while it is hidden, so the defaults are worked out on every render:
+  // a list that was empty on the first visit must not leave the choice blank.
+  const activeCustomers = customers.filter((c) => c.status === "active");
+  const customerId = activeCustomers.some((c) => c.id === pickedCustomer) ? pickedCustomer : (activeCustomers[0]?.id ?? "");
+  const sku = sellable.some((p) => p.sku === pickedSku) ? pickedSku : (sellable[0]?.sku ?? "");
   const [qty, setQty] = useState("1");
   const [error, setError] = useState<string | null>(null);
 
   const customer = customersById[customerId];
   const tier = customer?.tier ?? "standard";
-  const lines = drafts.map((d) => buildQuoteLine(d.sku, d.qty, tier));
+  // The server prices the draft, so what is shown is what will be saved.
+  const [priced, setPriced] = useState<QuoteLine[]>([]);
+  useEffect(() => {
+    let current = true;
+    if (!customerId || drafts.length === 0) return;
+    previewQuote(customerId, drafts).then(
+      (result) => current && (setPriced(result), setError(null)),
+      (e: Error) => current && setError(e.message),
+    );
+    return () => {
+      current = false;
+    };
+    // previewQuote changes whenever data reloads; only the draft should trigger a new price.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerId, drafts]);
+  const lines = drafts.map((d) => priced.find((l) => l.sku === d.sku && l.qty === d.qty) ?? { sku: d.sku, qty: d.qty, unitPrice: 0, discountPct: 0, total: 0 });
   const stock = Object.fromEntries(checkAvailability(lines, itemsBySku).map((l) => [l.sku, l]));
 
-  const customerOptions = customers.map((c) => ({ value: c.id, label: `${c.name} (${TIER_LABEL[c.tier]})` }));
+  const customerOptions = activeCustomers.map((c) => ({ value: c.id, label: `${c.name} (${TIER_LABEL[c.tier]})` }));
   const productOptions = sellable.map((i) => ({ value: i.sku, label: `${i.sku} – ${i.name} (${formatNumber(i.qty.available)} available now)` }));
 
   const addLine = () => {
     const n = Number(qty);
-    if (!sku) return setError("Choose a product.");
+    if (!sku) return setError("No product has a price yet. Add one under Pricing rules.");
     if (!Number.isInteger(n) || n < 1) return setError("Enter a whole quantity of 1 or more.");
     setError(null);
     setDrafts((prev) =>
@@ -54,11 +77,23 @@ export function QuoteBuilderView() {
     setQty("1");
   };
 
-  const save = (send: boolean) => {
+  const save = async (send: boolean) => {
     if (!customerId) return setError("Choose a customer.");
     if (drafts.length === 0) return setError("Add at least one product.");
-    const id = createQuote({ customerId, lines: drafts, send });
+    const id = await createQuote({ customerId, lines: drafts, send });
+    if (!id) return;
+    setDrafts([]);
     router.push(ROUTES.sales.quote(id));
+  };
+
+  const placeOrder = async () => {
+    if (!customerId) return setError("Choose a customer.");
+    if (drafts.length === 0) return setError("Add at least one product.");
+    if (deliveryDate && deliveryDate < todayIso()) return setError("The delivery date cannot be in the past.");
+    if (!(await createOrder({ customerId, lines: drafts, deliveryDate }))) return;
+    setDrafts([]);
+    setDeliveryDate("");
+    router.push(ROUTES.sales.orders);
   };
 
   const columns: Column<QuoteLine>[] = [
@@ -92,11 +127,10 @@ export function QuoteBuilderView() {
       cell: (l) => (
         <div>
           <p>{formatMoney(l.unitPrice)}</p>
-          <p className="text-xs text-ink-muted">from {priceBreakFor(l.sku, l.qty)?.minQty} units</p>
         </div>
       ),
     },
-    { key: "disc", header: "Tier discount", align: "right", cell: (l) => `${l.discountPct}%` },
+    { key: "disc", header: "Discount", align: "right", cell: (l) => `${l.discountPct}%` },
     { key: "total", header: "Line total", align: "right", cell: (l) => <strong>{formatMoney(lineTotal(l))}</strong> },
     {
       key: "stock",
@@ -128,8 +162,8 @@ export function QuoteBuilderView() {
   return (
     <>
       <PageHeader
-        title="New quote"
-        code="SAL01"
+        title={isOrder ? "New sales order" : "New quote"}
+        code={isOrder ? "SAL03" : "SAL01"}
         description="Pick a customer and add products. Unit prices follow the quantity price breaks, and the customer's tier discount is applied on top."
       />
 
@@ -138,23 +172,28 @@ export function QuoteBuilderView() {
       <div className="grid gap-6 xl:grid-cols-[22rem_1fr] xl:items-start">
         <Panel title="Customer and products" titleId="builder">
           <div className="mt-4 space-y-4">
-            <Field label="Customer" htmlFor="quote-customer" hint={customer ? `${TIER_LABEL[tier]} tier: ${TIER_DISCOUNT_PCT[tier]}% discount` : undefined}>
+            <Field label="Customer" htmlFor="quote-customer" hint={customer ? `${TIER_LABEL[tier]} tier` : undefined}>
               <Select id="quote-customer" value={customerId} options={customerOptions} onChange={setCustomerId} />
             </Field>
+            {isOrder && (
+              <Field label="Delivery date (optional)" htmlFor="order-delivery">
+                <Input id="order-delivery" type="date" min={todayIso()} value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} />
+              </Field>
+            )}
             <Field label="Product" htmlFor="quote-product">
               <Select id="quote-product" value={sku} options={productOptions} onChange={setSku} />
             </Field>
             <Field label="Quantity" htmlFor="quote-qty">
               <Input id="quote-qty" type="number" inputMode="numeric" min={1} step={1} value={qty} onChange={(e) => setQty(e.target.value)} className="tabular-nums" />
             </Field>
-            <Button variant="secondary" onClick={addLine}>Add to quote</Button>
+            <Button variant="secondary" onClick={addLine}>{isOrder ? "Add to order" : "Add to quote"}</Button>
           </div>
         </Panel>
 
         <div>
-          <DataTable caption="Quote lines" columns={columns} rows={lines} rowKey={(l) => l.sku} empty="No products yet. Add one on the left." />
+          <DataTable caption={isOrder ? "Order lines" : "Quote lines"} columns={columns} rows={lines} rowKey={(l) => l.sku} empty="No products yet. Add one on the left." />
 
-          {anyShort && (
+          {anyShort && !isOrder && (
             <p className="mt-3 text-sm text-ink-muted">
               A stock shortage does not block a quote, but the order cannot be placed until enough stock is available.
             </p>
@@ -164,13 +203,19 @@ export function QuoteBuilderView() {
             <DescriptionList
               items={[
                 ["Subtotal", formatMoney(subtotal)],
-                [`${TIER_LABEL[tier]} discount (${TIER_DISCOUNT_PCT[tier]}%)`, `-${formatMoney(subtotal - total)}`],
-                ["Quote total", <strong key="t">{formatMoney(total)}</strong>],
+                ["Discount", `-${formatMoney(subtotal - total)}`],
+                [isOrder ? "Order total" : "Quote total", <strong key="t">{formatMoney(total)}</strong>],
               ]}
             />
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => save(false)}>Save as draft</Button>
-              <Button onClick={() => save(true)}>Save and send to customer</Button>
+              {isOrder ? (
+                <Button onClick={placeOrder} disabled={anyShort}>Place sales order</Button>
+              ) : (
+                <>
+                  <Button variant="secondary" onClick={() => save(false)}>Save as draft</Button>
+                  <Button onClick={() => save(true)}>Save and send to customer</Button>
+                </>
+              )}
             </div>
           </Panel>
         </div>
